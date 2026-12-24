@@ -1,0 +1,11 @@
+[package]
+name = "legato-math"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+readme = "README.md"
+description = "Row-major affine transforms, rotations and geometry for skeletal motion"
+include = ["src/**/*.rs", "README.md", "LICENSE", "Cargo.toml"]

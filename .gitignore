@@ -1,0 +1,40 @@
+# Builds and local verification
+/target/
+/build/
+/local/
+/exports/
+__pycache__/
+*.pyc
+*.log
+*.log.*
+*.dmp
+*.etl
+*.pdb
+*.exe
+*.dll
+
+# Local models, binary dumps and test corpora
+/assets/
+/fixtures-private/
+*.bin
+*.blend*
+*.glb
+*.gltf
+*.fbx
+*.dds
+*.zip
+*.7z
+*.rar
+*.pak
+*.buf
+*.ib
+*.vb
+
+# Machine settings
+/.vscode/
+/.idea/
+.env
+.env.*
+.claude/settings.local.json
+.DS_Store
+Thumbs.db

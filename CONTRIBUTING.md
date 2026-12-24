@@ -1,0 +1,19 @@
+# Contributing
+
+Start with a synthetic case that exposes the issue. For a solver change, report the pose, units, sample rate, input speed, peak offset and return time. Include a stationary case and a discontinuity. Keep data from commercial games and personal recordings out of this repository.
+
+## Verification
+
+Run the following from the root with the pinned Rust toolchain installed.
+
+```sh
+python tools/check.py
+cargo test --locked --offline --workspace --all-targets
+cargo test --locked --offline --workspace --doc
+cargo clippy --locked --offline --workspace --all-targets
+cargo doc --locked --offline --workspace --no-deps
+```
+
+The source check inspects dependency boundaries and shader includes. The Rust suite exercises the solvers and packed layouts. A GPU consumer must also compile its adapters and compare the resulting poses to the CPU cases.
+
+Describe any interface or unit changes in [DECISIONS.md](DECISIONS.md), update the examples, and record compatibility changes in [CHANGELOG.md](CHANGELOG.md). Contributions retain their attribution and use the repository's GPL-3.0-or-later license.

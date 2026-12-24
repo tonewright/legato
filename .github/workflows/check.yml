@@ -1,0 +1,30 @@
+name: Check Legato
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python tools/check.py
+      - run: rustup show active-toolchain
+      - run: cargo test --workspace --locked --offline --all-targets
+      - run: cargo test --workspace --locked --offline --doc
+      - run: cargo clippy --workspace --locked --offline --all-targets
+      - run: cargo doc --workspace --locked --offline --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings

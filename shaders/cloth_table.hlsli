@@ -1,0 +1,66 @@
+// SPDX-FileCopyrightText: 2026 stringwright
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Layout checked against the Rust constants in tests/shaders.rs.
+
+static const uint CLOTH_BONES = 0u;
+static const uint CLOTH_CHAINS = 1u;
+static const uint CLOTH_CAPSULES = 2u;
+static const uint CLOTH_ROWS = 3u;
+static const uint CLOTH_CHAIN_AT = 4u;
+static const uint CLOTH_CAPSULE_AT = 5u;
+static const uint CLOTH_ROW_AT = 6u;
+static const uint CLOTH_GAP = 7u;
+static const uint CLOTH_JUMP = 8u;
+static const uint CLOTH_GRAVITY = 9u;
+static const uint CLOTH_TICK = 12u;
+static const uint CLOTH_MOST = 13u;
+static const uint CLOTH_OWN = 14u;
+static const uint CLOTH_HEADER = 15u;
+static const uint BONE_SLOT = 0u;
+static const uint BONE_ROW = 1u;
+static const uint BONE_JOINT = 2u;
+static const uint BONE_TIP = 5u;
+static const uint BONE_LENGTH = 8u;
+static const uint BONE_OMEGA = 9u;
+static const uint BONE_DAMP = 10u;
+static const uint BONE_WIDE = 11u;
+static const uint BONE_ALONG = 12u;
+static const uint BONE_SPRING = 13u;
+static const uint BONE_ROOT = 18u;
+static const uint CLOTH_BONE_WORDS = 19u;
+static const uint CHAIN_FIRST = 0u;
+static const uint CHAIN_COUNT = 1u;
+static const uint CHAIN_WORDS = 2u;
+static const uint CAPSULE_SLOT = 0u;
+static const uint CAPSULE_FROM = 1u;
+static const uint CAPSULE_TO = 4u;
+static const uint CAPSULE_RADIUS = 7u;
+static const uint CAPSULE_WORDS = 8u;
+static const uint ROW_AT = 0u;
+static const uint ROW_COUNT = 1u;
+static const uint RING_ROW_WORDS = 2u;
+static const uint KEPT_STOOD = 0u;
+static const uint KEPT_TIME = 1u;
+static const uint KEPT_OWED = 2u;
+static const uint KEPT_ORIGIN = 3u;
+static const uint KEPT_HEADER = 6u;
+static const uint KEPT_TIP = 0u;
+static const uint KEPT_SPEED = 3u;
+static const uint KEPT_SHARE = 6u;
+static const uint KEPT_AIM = 9u;
+static const uint KEPT_TARGET = 12u;
+static const uint KEPT_TURN = 15u;
+static const uint KEPT_JOINT = 24u;
+static const uint KEPT_DRIVEN = 27u;
+static const uint KEPT_PULL = 30u;
+static const uint KEPT_SHOWN = 33u;
+static const uint KEPT_BEFORE = 36u;
+static const uint KEPT_BONE_WORDS = 39u;
+static const uint KEPT_CAPSULE_WORDS = 6u;
+static const uint CLOTH_NONE = 4294967295u;
+static const uint MOST_BONES = 128u;
+static const uint MOST_CAPSULES = 64u;
+static const uint MOST_ROWS = 64u;
+static const uint CLOTH_UNITS = 3u;
+static const uint CLOTH_LONGEST_GAP = 250000u;
