@@ -52,6 +52,10 @@ spring.limit = 10_f64.to_radians();
 
 `stretch` is a fraction of length. Use `0.1` for up to 10% extension or compression of the animated length. Directional accepts half of the lengthwise impulse when stretching is enabled and none at fixed length. Cloth has separate controls for frequency, damping and cone angle.
 
+## Performance
+
+[CPU timings, memory measurements and benchmark instructions](docs/PERFORMANCE.md) cover eight workloads at three frame rates, from 8 to 10,000 springs. The measured cases reused their storage after warm-up.
+
 ## Try it locally
 
 Run from the checkout with the pinned Rust toolchain installed.

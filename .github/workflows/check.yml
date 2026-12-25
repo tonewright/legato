@@ -38,6 +38,9 @@ jobs:
       - run: cargo doc --workspace --locked --offline --no-deps
         env:
           RUSTDOCFLAGS: -D warnings -D missing-docs
+      - name: Check steady-state allocations
+        if: runner.os == 'Linux'
+        run: cargo run --release --locked --offline --manifest-path tools/lab/Cargo.toml --bin measure
       - name: Compile FXC and DXC shaders and replay on WARP
         if: runner.os == 'Windows'
         shell: pwsh

@@ -5,7 +5,7 @@
 - Repeat the [Windows standalone checks](docs/REPLAY.md#standalone-verification) on Linux and macOS for both Rust crates.
 - Validate the HLSL adapters with a consumer and replay identical pose inputs on the CPU and GPU.
 - Compare a hard stop and a landing across 30, 60 and 120 Hz. Record peak offset, return time and any persistent energy.
-- Measure steady-state allocations, including repeated workspace evaluation above 32 springs and long chains.
+- Extend the [allocation measurements](docs/PERFORMANCE.md) to articulated draping and irregular frame intervals.
 
 ## Verify the frozen 0.2.0 contract
 
