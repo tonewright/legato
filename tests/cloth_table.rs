@@ -43,6 +43,8 @@ fn a_cloth_table_naming_a_slot_bone_chain_or_row_it_does_not_hold_is_refused() {
         (table::CLOTH_CAPSULES, table::MOST_CAPSULES + 1),
         (table::CLOTH_ROWS, table::MOST_ROWS + 1),
         (table::CLOTH_CHAIN_AT, u32::MAX),
+        (table::CLOTH_CHAIN_AT, h(table::CLOTH_CHAIN_AT) - 3),
+        (table::CLOTH_DOWN, f32::NAN.to_bits()),
         (bone(table::BONE_SLOT), slots),
         (bone(table::BONE_ROW), h(table::CLOTH_ROWS)),
         (bone(table::BONE_ROOT), 2),

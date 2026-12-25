@@ -49,7 +49,7 @@ fn two_rings_share_apart_and_a_chain_no_ring_names_shares_with_nothing() {
 fn a_row_is_joined_around_in_order_whatever_order_its_chains_were_stated_in_and_not_across_an_opening() {
     let around = |degrees: &[f64]| degrees.iter().map(|d| [d.to_radians().cos(), d.to_radians().sin(), 0.0]).collect::<Vec<_>>();
     let joined = |degrees: &[f64]| {
-        let mut hoops = hoops(&[(0..degrees.len() as u32).collect()], &around(degrees), [0.0, 0.0, -1.0]);
+        let mut hoops = hoops(&[(0..degrees.len()).collect()], &around(degrees), [0.0, 0.0, -1.0]);
         hoops.iter_mut().for_each(|h| *h = (h.0.min(h.1), h.0.max(h.1)));
         hoops.sort_unstable();
         hoops

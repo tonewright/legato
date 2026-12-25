@@ -87,7 +87,7 @@ Hung hung(uint rec, float3 joint, float3 target, float3 tip, float at)
 {
     Hung       h;
     const uint capsules = cw(CLOTH_CAPSULES), first_of = cw(CLOTH_CAPSULE_AT);
-    h.hangs = unit_or(target - joint, float3(0, 0, -1));
+    h.hangs = unit_or(target - joint, cvec(CLOTH_DOWN));
     [loop] for (uint c = 0; c < capsules; ++c) {
         const float  radius = cf(first_of + c * CAPSULE_WORDS + CAPSULE_RADIUS);
         const float3 a = lerp(gs_from_was[c], gs_from[c], at), along = lerp(gs_to_was[c], gs_to[c], at) - a;

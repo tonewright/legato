@@ -236,3 +236,12 @@ fn a_refusal_names_the_bone_it_is_about_where_it_is_about_one() {
     assert_eq!([Unswung::AfterLater { bone: 3 }, Unswung::NoTip { bone: 4 }, Unswung::TipInside { bone: 5 }, Unswung::Branch { bone: 6 }].map(|u| u.bone()), [3, 4, 5, 6].map(Some));
     assert_eq!((Unswung::Long.bone(), Unswung::OnCloth { capsule: 1 }.bone()), (None, None));
 }
+
+#[test]
+fn collapsed_targets_use_the_configured_direction_in_zero_gravity() {
+    let gravity = super::Gravity::with_down([0.0; 3], [0.0, -2.0, 0.0]).unwrap();
+    let b = Hung { slot: 0, after: None, joint: [0.0; 3], swing: swing(Some([0.0, 0.0, -1.0])) };
+    let cloth = Cloth::new(&[b], vec![], gravity, LIMITS).unwrap();
+    let (tip, aim, way) = cloth.held(&cloth.bones[0], b.joint, b.joint, b.joint, &[]);
+    assert_eq!([tip, aim, way], [[0.0, -1.0, 0.0]; 3]);
+}

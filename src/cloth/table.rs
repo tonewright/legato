@@ -5,6 +5,7 @@
 //! header, its bones chain by chain, its chains, capsules and rings' rows, every place counted from the set's start. Its
 //! tick is in `CLOTH_UNITS` of a microsecond, which it is a whole count of, so no frame's time is rounded.
 
+use crate::GpuError;
 use super::{Cloth, BONES, LONGEST_GAP, MOST, OWN, TICK};
 
 layout! {
@@ -21,7 +22,8 @@ layout! {
     CLOTH_TICK = 12;
     CLOTH_MOST = 13;
     CLOTH_OWN = 14;
-    CLOTH_HEADER = 15;
+    CLOTH_DOWN = 15;
+    CLOTH_HEADER = 18;
     BONE_SLOT = 0;
     BONE_ROW = 1;
     BONE_JOINT = 2;
@@ -71,30 +73,59 @@ layout! {
     CLOTH_LONGEST_GAP = (LONGEST_GAP * 1e6) as u32;
 }
 
+pub(super) fn slot_word(slot: usize) -> Result<u32, GpuError> {
+    u32::try_from(slot).ok().filter(|&word| word != CLOTH_NONE).ok_or(GpuError::Slot(slot))
+}
+
 impl Cloth {
-    /// Whether this nonempty definition fits the kernel's capsule and ring limits and needs no CPU drape.
+    /// Whether the whole definition can be evaluated on the GPU, including any drape.
     pub fn on_gpu(&self) -> bool {
-        self.laid.is_none() && self.fits()
+        self.laid.is_none() && self.check_table().is_ok()
     }
 
-    fn fits(&self) -> bool {
-        !self.bones.is_empty() && self.capsules.len() <= MOST_CAPSULES as usize && self.rows.len() <= MOST_ROWS as usize
-    }
-
-    /// Pack the definition according to [`LAYOUT`]. Empty or oversized sets yield an empty table.
-    /// The table omits leg draping. Check [`Cloth::on_gpu`] before dispatch.
-    pub fn table(&self) -> Vec<u32> {
-        if !self.fits() {
-            return Vec::new();
+    fn check_table(&self) -> Result<(), GpuError> {
+        if self.bones.is_empty() {
+            return Err(GpuError::Empty);
         }
+        if self.bones.len() > BONES {
+            return Err(GpuError::Bones);
+        }
+        if self.capsules.len() > MOST_CAPSULES as usize {
+            return Err(GpuError::Capsules);
+        }
+        if self.rows.len() > MOST_ROWS as usize {
+            return Err(GpuError::Rows);
+        }
+        if let Some(slot) = self.invalid_gpu_slot {
+            return Err(GpuError::Slot(slot));
+        }
+        Ok(())
+    }
+
+    /// The base chain table without draping, or an empty vector for unsupported sizes or slots.
+    /// Use [`Cloth::try_table`] when preparing a complete GPU dispatch.
+    pub fn table(&self) -> Vec<u32> {
+        self.base_table().unwrap_or_default()
+    }
+
+    /// Require every feature and slot to be representable before returning a dispatchable table.
+    pub fn try_table(&self) -> Result<Vec<u32>, GpuError> {
+        if self.laid.is_some() {
+            return Err(GpuError::Drape);
+        }
+        self.base_table()
+    }
+
+    fn base_table(&self) -> Result<Vec<u32>, GpuError> {
+        self.check_table()?;
         let order: Vec<usize> = (0..self.bones.len()).filter(|&k| self.bones[k].after.is_none()).flat_map(|root| self.chain(root)).collect();
         let place = |bone: usize| order.iter().position(|&k| k == bone).expect("every bone hangs in one chain") as u32;
         let bits = |x: f64| (x as f32).to_bits();
         let mut w = vec![0; CLOTH_HEADER as usize];
         for &k in &order {
             let (b, s) = (&self.bones[k], &self.springs[k]);
-            let row = self.rows.iter().position(|r| r.contains(&(k as u32))).map_or(CLOTH_NONE, |r| r as u32);
-            w.extend([b.slot as u32, row]);
+            let row = self.rows.iter().position(|r| r.contains(&k)).map_or(CLOTH_NONE, |r| r as u32);
+            w.extend([slot_word(b.slot)?, row]);
             w.extend(b.joint.iter().chain(&b.tip).chain(&[b.length, b.omega, b.damp, b.cone.0, b.cone.1]).chain(&s.gains()).map(|&x| bits(x)));
             w.push(place(b.root));
         }
@@ -105,7 +136,7 @@ impl Cloth {
         }
         w[CLOTH_CAPSULE_AT as usize] = w.len() as u32;
         for c in &self.capsules {
-            w.push(c.slot as u32);
+            w.push(slot_word(c.slot)?);
             w.extend(c.from.iter().chain(&c.to).chain(&[c.radius]).map(|&x| bits(x)));
         }
         let rows = w.len();
@@ -114,7 +145,7 @@ impl Cloth {
         for (r, row) in self.rows.iter().enumerate() {
             let at = rows + r * RING_ROW_WORDS as usize;
             (w[at + ROW_AT as usize], w[at + ROW_COUNT as usize]) = (w.len() as u32, row.len() as u32);
-            w.extend(row.iter().map(|&k| place(k as usize)));
+            w.extend(row.iter().map(|&k| place(k)));
         }
         let head = [(CLOTH_BONES, order.len()), (CLOTH_CHAINS, roots.len()), (CLOTH_CAPSULES, self.capsules.len()), (CLOTH_ROWS, self.rows.len())];
         head.iter().for_each(|&(at, n)| w[at as usize] = n as u32);
@@ -124,7 +155,10 @@ impl Cloth {
         let [x, y, z] = self.gravity;
         let numbers = [(CLOTH_JUMP, self.limits.jump), (CLOTH_GRAVITY, x), (CLOTH_GRAVITY + 1, y), (CLOTH_GRAVITY + 2, z), (CLOTH_OWN, OWN)];
         numbers.iter().for_each(|&(at, v)| w[at as usize] = bits(v));
-        w
+        for (i, value) in self.down.iter().enumerate() {
+            w[CLOTH_DOWN as usize + i] = bits(*value);
+        }
+        Ok(w)
     }
 
     fn chain(&self, root: usize) -> Vec<usize> {
@@ -139,9 +173,18 @@ pub fn holds(t: &[u32], slots: u32) -> bool {
         return false;
     }
     let h = |k: u32| t[k as usize];
-    let list = |at: u32, count: u32, size: u32| t.get(at as usize..(at as usize).checked_add(count as usize * size as usize)?);
+    let list = |at: u32, count: u32, size: u32| t.get(at as usize..(at as usize).checked_add((count as usize).checked_mul(size as usize)?)?);
     let bones = h(CLOTH_BONES);
     if bones == 0 || bones > MOST_BONES || h(CLOTH_CHAINS) > bones || h(CLOTH_CAPSULES) > MOST_CAPSULES || h(CLOTH_ROWS) > MOST_ROWS {
+        return false;
+    }
+    // A unit vector packed from f64 should stay within a few f32 ulps of unit length.
+    let down_squared: f32 = (0..3).map(|i| f32::from_bits(h(CLOTH_DOWN + i)).powi(2)).sum();
+    if !down_squared.is_finite() || (down_squared - 1.0).abs() > 8.0 * f32::EPSILON
+        || h(CLOTH_CHAIN_AT) != CLOTH_HEADER + bones * CLOTH_BONE_WORDS
+        || h(CLOTH_CAPSULE_AT) != h(CLOTH_CHAIN_AT) + h(CLOTH_CHAINS) * CHAIN_WORDS
+        || h(CLOTH_ROW_AT) != h(CLOTH_CAPSULE_AT) + h(CLOTH_CAPSULES) * CAPSULE_WORDS
+    {
         return false;
     }
     let (Some(all), Some(chains), Some(capsules), Some(rows)) = (

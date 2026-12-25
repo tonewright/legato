@@ -70,8 +70,19 @@ The [stop example](examples/stop.rs) prints time in microseconds and tip displac
 
 1. Supply bind-to-current transforms in a common space. Convert local joint transforms first. Keep lengths, translations and reset distances in the same units.
 2. Build the definition once. Call `.state()` for each instance and again when replacing its definition or resetting the clock.
-3. Advance once per frame. Use `Soft::step` with wrapping **microseconds** or `Cloth::advance` with monotonic **seconds**.
+3. Create one [`Timestamp`](src/time.rs) per frame. Pass it to `Soft::step_at` and `Cloth::advance_at`. Both ignore repeated and older timestamps.
 4. Read with `Soft::pose` or `Cloth::read` into a fresh copy of the animated input for each draw. Reusing the previous output applies motion twice.
+
+### Porting to a new engine
+
+| Requirement | API |
+| --- | --- |
+| Different up axis, including zero gravity | [`Gravity::with_down`](src/cloth.rs) accepts acceleration and a fallback direction. |
+| More than 32 springs or 128 cloth bones | `Soft::new_cpu` and `Cloth::new_cpu` keep connected groups intact. Reuse `PoseScratch` for repeated large spring reads. |
+| Cloth around a tail, moving cable or multiple limbs | [`Cloth::try_drape`](src/cloth.rs) accepts articulated colliders with one or more segments each. |
+| Optional GPU acceleration | `try_table()` checks capacities and packing. Route unsupported definitions to the CPU. |
+
+[Portability examples](tests/portability.rs) cover different scales, clock rollover, large sets, malformed fits and contact across multiple groups of segments. The current [cloth GPU layout](docs/GPU.md) requires matching headers and newly packed tables.
 
 If nothing moves, check the [startup and reset rules](docs/SIMULATION.md), then compare the animated and simulated tip before skinning. If the tip moves but the mesh stays still, check the destination slot, vertex weights and additive blending.
 

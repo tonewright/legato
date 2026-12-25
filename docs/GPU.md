@@ -4,7 +4,11 @@ The [shader sources](../shaders) are embedded in `legato::shaders::HEADERS` as i
 
 ## Tables and storage
 
-Use `Soft::table` or `Cloth::table` from the revision that supplies the headers. Offsets in the tables are counted in 32-bit words. GPU times are wrapping microseconds. Use a distinct zero-initialized state range per instance, clear it on reassignment and order writes before subsequent reads. Allocate one group per set. Every lane in the group enters the kernel, including lanes with no bone.
+Use `Soft::try_table()` or `Cloth::try_table()` from the revision that supplies the headers. Both report a [`GpuError`](../src/lib.rs) for an unsupported dispatch.
+
+**Layout change** — The cloth header now has 18 words. `CLOTH_DOWN` at word 15 holds three f32 values for the normalized fallback direction. Repack cached tables, clear instance history and recompile the matching headers together. [`cloth::table::holds`](../src/cloth/table.rs) checks the header offsets, fallback direction and slot bounds. Spring layout is unchanged.
+
+Offsets in the tables are counted in 32-bit words. GPU times are wrapping microseconds. Use a distinct zero-initialized state range per instance, clear it on reassignment and order writes before subsequent reads. Allocate one group per set. Every lane in the group enters the kernel, including lanes with no bone.
 
 | Kernel | Threads per group | Host supplies |
 | --- | --- | --- |
@@ -13,7 +17,9 @@ Use `Soft::table` or `Cloth::table` from the revision that supplies the headers.
 
 The prototypes at the start of each header define the required callbacks. Cloth callback `row_of(slot, origin)` subtracts the supplied origin from the translation. `cloth_put` receives the final translation with the origin restored. `cloth_clock` writes the three consecutive words beginning at `KEPT_STOOD`.
 
-Use `Cloth::on_gpu` to route work. Leg draping, excessive capsule counts or excessive ring rows need the CPU. A nonempty table alone does not establish support. Validate slot counts and available table and state storage before dispatch. The host chooses buffer layouts, resource transitions and fences.
+Use `on_gpu()` to route work before packing. A nonempty spring set fits up to 32 bones. Cloth supports 128 bones, 64 capsules and 64 shared rows. Articulated draping requires CPU evaluation. The compatibility `Cloth::table()` can still return a base table without draping, and returns an empty vector for unsupported sizes or slots. `Soft::table()` is empty for CPU-only sizes.
+
+Validate available palette, table and state storage before dispatch. The host chooses buffer layouts, resource transitions and fences. Supply `Timestamp::wrapping_micros()` to either shader and discard stale history after a clock discontinuity.
 
 ## Optional observations
 

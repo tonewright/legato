@@ -4,7 +4,7 @@
 //! A chain's cloth inferred from its joints at rest and the mesh's vertices: where it ends, how it swings, and the
 //! capsules it is pushed out of.
 
-use super::Capsule;
+use super::{Capsule, Gravity};
 use crate::linear::{add, dot, norm, on_segment, scale, sub, symmetric_eigen, unit, Mat3, Vec3};
 
 /// One vertex at rest: the palette slot holding half or more of its weight, where one does, and whether it weighs any
@@ -36,16 +36,31 @@ pub fn cone(rows: usize, length: f64, width: Option<f64>) -> f64 {
     width.map_or(LONE, |w| (w / length.max(1e-6)).atan()) / rows.max(1) as f64
 }
 
-/// Infer a chain from equally sized, nonempty `joints` and `slots` slices. If vertices give no tip
-/// beyond the last joint, reuse the previous segment length or return `None` for a single joint.
-pub fn fit(joints: &[Vec3], slots: &[usize], seen: &[Seen], gravity: Vec3) -> Option<Fitted> {
-    let (pull, down) = (norm(gravity), unit(gravity).unwrap_or([0.0, 0.0, -1.0]));
-    let last = joints.len().saturating_sub(1);
+/// Infer a chain from one unique slot per joint. Empty, mismatched, nonfinite or degenerate inputs
+/// return `None`. Without a measured tip, the last segment repeats the previous length if available.
+pub fn fit(joints: &[Vec3], slots: &[usize], seen: &[Seen], gravity: impl Into<Gravity>) -> Option<Fitted> {
+    if joints.is_empty() || joints.len() != slots.len()
+        || joints.iter().chain(seen.iter().map(|v| &v.at)).any(|p| !norm(*p).is_finite())
+        || joints.windows(2).any(|p| norm(sub(p[1], p[0])) <= 1e-6)
+    {
+        return None;
+    }
+    let Gravity { acceleration, down } = gravity.into();
+    let pull = norm(acceleration);
+    if !pull.is_finite() {
+        return None;
+    }
+    let down = unit(acceleration).unwrap_or(down);
+    let last = joints.len() - 1;
     let way = last.checked_sub(1).and_then(|p| unit(sub(joints[last], joints[p]))).unwrap_or(down);
-    let reach = seen.iter().filter(|v| v.dominant.is_some() && v.dominant == slots.get(last).copied()).map(|v| dot(sub(v.at, joints[last]), way)).fold(0.0f64, f64::max);
+    let reach = seen.iter().filter(|v| v.dominant == Some(slots[last])).map(|v| dot(sub(v.at, joints[last]), way)).fold(0.0f64, f64::max);
     let before = last.checked_sub(1).map_or(0.0, |p| norm(sub(joints[last], joints[p])));
     let tip = add(*joints.get(last)?, scale(way, if reach > 0.0 { reach } else { before }));
-    if norm(sub(tip, joints[last])) <= 1e-6 {
+    if !norm(tip).is_finite() || norm(sub(tip, joints[last])) <= 1e-6 {
+        return None;
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    if !slots.iter().all(|slot| ids.insert(*slot)) {
         return None;
     }
     let swings = joints
@@ -59,7 +74,7 @@ pub fn fit(joints: &[Vec3], slots: &[usize], seen: &[Seen], gravity: Vec3) -> Op
     let length: f64 = joints.iter().zip(&tips).map(|(j, t)| norm(sub(*t, *j))).sum();
     let mut by_slot: std::collections::BTreeMap<usize, Vec<Vec3>> = std::collections::BTreeMap::new();
     for v in seen.iter().filter(|v| !v.on_chain) {
-        if let Some(slot) = v.dominant {
+        if let Some(slot) = v.dominant.filter(|id| !ids.contains(id)) {
             by_slot.entry(slot).or_default().push(v.at);
         }
     }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! One animated transform stops after moving down at one metre per second.
+use legato::Timestamp;
 use legato::linear::{Affine, norm, sub};
 use legato::slot::Held;
 use legato::soft::{Bone, Soft, Spring};
@@ -30,7 +31,8 @@ fn main() {
         let time = (frame * 1_000_000 + 30) / 60;
         let z = (0.25 - f64::from(time) * 1e-6).max(0.0);
         let input = [Affine { t: [0.0, 0.0, z], ..Affine::IDENTITY }];
-        set.step(&input, Held::Every, [0.0; 3], &mut state, time);
+        let now = Timestamp::from_micros(u64::from(time));
+        set.step_at(&input, Held::Every, [0.0; 3], &mut state, now);
         let mut output = input;
         set.pose(&mut output, Held::Every, &state, false);
         let delta = sub(output[0].apply(tip), input[0].apply(tip));

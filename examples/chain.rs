@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Move the attachment 80 mm sideways over 0.25 s, then measure the tip's follow-through.
+use legato::Timestamp;
 use legato::cloth::{Cloth, Hung, Limits, Swing, gravity};
 use legato::linear::{Affine, norm, sub};
 
@@ -27,7 +28,8 @@ fn main() {
         let time = f64::from(frame) / 60.0;
         let x = 0.08 * (time / 0.25).min(1.0);
         let pose = [Affine { t: [x, 0.0, 0.0], ..Affine::IDENTITY }];
-        cloth.advance(&pose, None, &mut state, time);
+        let now = Timestamp::from_seconds(time).expect("finite frame time");
+        cloth.advance_at(&pose, None, &mut state, now);
         let mut output = pose;
         cloth.read(&mut output, &state, false);
         let offset = sub(output[0].apply(tip), pose[0].apply(tip));

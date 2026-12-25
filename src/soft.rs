@@ -6,6 +6,7 @@
 
 use crate::linear::{add, between, dot, mat_mul, mat_vec, norm, scale, sub, to_matrix, Affine, Mat3, Vec3, IDENTITY3};
 use crate::slot::{Held, Slot};
+use crate::{GpuError, Timestamp};
 
 layout! {
     SOFT_BONES = 0;
@@ -114,9 +115,28 @@ struct Made {
 /// Motion history for one instance of a spring set.
 #[derive(Clone, Debug)]
 pub struct State {
-    stepped: bool,
-    time: u32,
+    clock: Option<Clock>,
     bones: Vec<Moving>,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Clock {
+    Wrapping(u32),
+    Monotonic(Timestamp),
+}
+
+impl Clock {
+    fn elapsed(self, previous: Option<Self>) -> Option<u64> {
+        match (self, previous) {
+            (Self::Monotonic(now), Some(Self::Monotonic(was))) => now.since(was),
+            (Self::Wrapping(now), Some(Self::Wrapping(was))) => {
+                let elapsed = now.wrapping_sub(was);
+                (elapsed != 0).then_some(u64::from(elapsed))
+            }
+            (_, None) => Some(0),
+            _ => Some(u64::MAX),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -137,7 +157,11 @@ struct Moving {
     stood: Stood,
 }
 
-#[derive(Clone, Copy)]
+/// Reusable parent transforms for large CPU sets. Allocate once per concurrent pose read.
+#[derive(Clone, Debug, Default)]
+pub struct PoseScratch(Vec<Moved>);
+
+#[derive(Clone, Copy, Debug)]
 struct Moved {
     m: Mat3,
     from: Vec3,
@@ -145,6 +169,8 @@ struct Moved {
 }
 
 impl Moved {
+    const IDENTITY: Self = Self { m: IDENTITY3, from: [0.0; 3], to: [0.0; 3] };
+
     fn apply(&self, p: Vec3) -> Vec3 {
         add(self.to, mat_vec(&self.m, sub(p, self.from)))
     }
@@ -156,11 +182,23 @@ const LEFT: f64 = 0.05;
 pub const NOTHING: Affine = Affine { m: [[0.0; 3]; 3], t: [0.0; 3] };
 
 impl Soft {
-    /// Prepare a set that resets after a gap longer than `gap` seconds or a tip displacement greater than
-    /// `jump` in scene units. Positive finite thresholds are the caller's responsibility.
+    /// Prepare up to [`MOST_BONES`] bones. Use [`Soft::new_cpu`] for larger sets.
+    /// Supply positive finite reset thresholds in seconds (`gap`) and scene units (`jump`).
     pub fn new(bones: &[Bone], gap: f64, jump: f64) -> Result<Soft, Unsoft> {
         if bones.len() > MOST_BONES as usize {
             return Err(Unsoft::Long);
+        }
+        Self::new_cpu(bones, gap, jump)
+    }
+
+    /// Prepare a CPU set without a workgroup size limit. Parent indices and slot IDs remain 32-bit.
+    pub fn new_cpu(bones: &[Bone], gap: f64, jump: f64) -> Result<Self, Unsoft> {
+        let mut sources = std::collections::BTreeSet::new();
+        let mut outputs = std::collections::BTreeSet::new();
+        for b in bones {
+            if b.adds.is_some() {
+                sources.insert(b.slot);
+            }
         }
         let make = |(bone, b): (usize, &Bone)| {
             if b.after.is_some_and(|a| a as usize >= bone) {
@@ -170,10 +208,7 @@ impl Soft {
             if b.slot == SOFT_NONE || output == SOFT_NONE {
                 return Err(Unsoft::Conflict { slot: SOFT_NONE });
             }
-            if bones[..bone].iter().any(|other| other.adds.unwrap_or(other.slot) == output)
-                || (b.adds.is_some() && bones.iter().any(|other| other.slot == output))
-                || (b.adds.is_none() && bones.iter().any(|other| other.slot == output && other.adds.is_some()))
-            {
+            if !outputs.insert(output) || sources.contains(&output) {
                 return Err(Unsoft::Conflict { slot: output });
             }
             let long = norm(sub(b.tip, b.joint));
@@ -192,7 +227,7 @@ impl Soft {
 
     /// A state for it, at rest.
     pub fn state(&self) -> State {
-        State { stepped: false, time: 0, bones: vec![Moving::default(); self.bones.len()] }
+        State { clock: None, bones: vec![Moving::default(); self.bones.len()] }
     }
 
     /// Advance from the animated palette at a wrapping microsecond timestamp. Supply root displacement in
@@ -201,7 +236,15 @@ impl Soft {
         if self.slots().any(|slot| slot >= palette.len()) {
             return Stepped::Still;
         }
-        self.step_by(|_, slot| held.has(slot).then(|| palette[slot].affine()), travel, state, now)
+        self.step_by(|_, slot| held.has(slot).then(|| palette[slot].affine()), travel, state, Clock::Wrapping(now))
+    }
+
+    /// Advance at an absolute timestamp. Repeating or rewinding time leaves the instance untouched.
+    pub fn step_at<T: Slot>(&self, palette: &[T], held: Held<'_>, travel: Vec3, state: &mut State, now: Timestamp) -> Stepped {
+        if self.slots().any(|slot| slot >= palette.len()) {
+            return Stepped::Still;
+        }
+        self.step_by(|_, slot| held.has(slot).then(|| palette[slot].affine()), travel, state, Clock::Monotonic(now))
     }
 
     /// As [`Soft::step`], by `rows`, its bones' own in the set's order.
@@ -209,24 +252,32 @@ impl Soft {
         if rows.len() < self.bones.len() {
             return Stepped::Still;
         }
-        self.step_by(|bone, slot| held.has(slot).then(|| rows[bone].affine()), travel, state, now)
+        self.step_by(|bone, slot| held.has(slot).then(|| rows[bone].affine()), travel, state, Clock::Wrapping(now))
     }
 
-    fn step_by(&self, row: impl Fn(usize, usize) -> Option<Affine>, travel: Vec3, state: &mut State, now: u32) -> Stepped {
-        let elapsed = now.wrapping_sub(state.time);
-        if state.bones.len() != self.bones.len() || (state.stepped && elapsed == 0) {
+    /// Advance compact rows in definition order on the shared timeline.
+    pub fn step_rows_at<T: Slot>(&self, rows: &[T], held: Held<'_>, travel: Vec3, state: &mut State, now: Timestamp) -> Stepped {
+        if rows.len() < self.bones.len() {
+            return Stepped::Still;
+        }
+        self.step_by(|bone, slot| held.has(slot).then(|| rows[bone].affine()), travel, state, Clock::Monotonic(now))
+    }
+
+    fn step_by(&self, row: impl Fn(usize, usize) -> Option<Affine>, travel: Vec3, state: &mut State, now: Clock) -> Stepped {
+        let Some(elapsed) = now.elapsed(state.clock) else { return Stepped::Still };
+        if state.bones.len() != self.bones.len() {
             return Stepped::Still;
         }
         let tips = || self.bones.iter().enumerate().map(|(k, b)| row(k, b.slot).map(|skin| skin.apply(b.tip)));
         let jumped = |tip: Option<Vec3>, h: &Moving| h.stood != Stood::Nothing && tip.is_some_and(|tip| norm(sub(tip, h.tip)) > self.jump);
-        let done = match state.stepped {
+        let done = match state.clock.is_some() {
             false => Stepped::New,
-            true if elapsed > self.gap => Stepped::Gap,
+            true if elapsed > u64::from(self.gap) => Stepped::Gap,
             true if tips().zip(&state.bones).any(|(tip, h)| jumped(tip, h)) => Stepped::Jump,
             true => Stepped::Swung,
         };
-        (state.stepped, state.time) = (true, now);
-        let seconds = f64::from(elapsed) * MICRO;
+        state.clock = Some(now);
+        let seconds = elapsed as f64 * MICRO;
         for (k, (b, h)) in self.bones.iter().zip(&mut state.bones).enumerate() {
             let Some(skin) = row(k, b.slot) else {
                 *h = Moving::default();
@@ -259,13 +310,27 @@ impl Soft {
     /// `earlier`; one whose slot `held` lacks is left, and hands on what carries it. The slot one adds to holds nothing
     /// where its own is not held.
     pub fn pose<T: Slot>(&self, palette: &mut [T], held: Held<'_>, state: &State, earlier: bool) {
+        if self.bones.len() <= MOST_BONES as usize {
+            let mut moved = [Moved::IDENTITY; MOST_BONES as usize];
+            self.pose_into(palette, held, state, earlier, &mut moved);
+        } else {
+            self.pose_with_scratch(palette, held, state, earlier, &mut PoseScratch::default());
+        }
+    }
+
+    /// Like [`Soft::pose`], reusing storage across calls for sets larger than the inline buffer.
+    pub fn pose_with_scratch<T: Slot>(&self, palette: &mut [T], held: Held<'_>, state: &State, earlier: bool, scratch: &mut PoseScratch) {
+        scratch.0.resize(self.bones.len(), Moved::IDENTITY);
+        self.pose_into(palette, held, state, earlier, &mut scratch.0);
+    }
+
+    fn pose_into<T: Slot>(&self, palette: &mut [T], held: Held<'_>, state: &State, earlier: bool, moved: &mut [Moved]) {
         if self.slots().chain(self.adds()).any(|slot| slot >= palette.len()) || state.bones.len() != self.bones.len() {
             return;
         }
-        let mut moved = [Moved { m: IDENTITY3, from: [0.0; 3], to: [0.0; 3] }; MOST_BONES as usize];
         for (k, (b, h)) in self.bones.iter().zip(&state.bones).enumerate() {
             if !held.has(b.slot) {
-                moved[k] = b.after.map_or(moved[k], |a| moved[a]);
+                moved[k] = b.after.map_or(Moved::IDENTITY, |a| moved[a]);
                 b.adds.into_iter().for_each(|to| palette[to] = T::of(NOTHING));
                 continue;
             }
@@ -283,8 +348,24 @@ impl Soft {
         }
     }
 
-    /// The set as the GPU kernel reads it, laid out as [`LAYOUT`] says: a header, then each bone.
+    /// Whether a nonempty set fits one GPU workgroup.
+    pub fn on_gpu(&self) -> bool {
+        (1..=MOST_BONES as usize).contains(&self.bones.len())
+    }
+
+    /// The packed definition, or an empty vector if this set needs CPU evaluation.
     pub fn table(&self) -> Vec<u32> {
+        self.try_table().unwrap_or_default()
+    }
+
+    /// Pack a nonempty set after validating the GPU workgroup limit.
+    pub fn try_table(&self) -> Result<Vec<u32>, GpuError> {
+        if self.bones.is_empty() {
+            return Err(GpuError::Empty);
+        }
+        if !self.on_gpu() {
+            return Err(GpuError::Bones);
+        }
         let bits = |x: f64| (x as f32).to_bits();
         let mut words = vec![self.bones.len() as u32, self.gap, bits(self.jump)];
         for b in &self.bones {
@@ -294,7 +375,7 @@ impl Soft {
             words.extend(b.joint.iter().chain(&b.tip).chain(&[b.decay, beat, b.limit, b.stretch]).map(|&x| bits(x)));
             words.push(b.adds.map_or(SOFT_NONE, |a| a as u32));
         }
-        words
+        Ok(words)
     }
 
     /// The palette slot of each of its bones, in order.
@@ -309,7 +390,7 @@ impl Soft {
 
     /// GPU state size per instance in 32-bit words. Initialize the range to zero.
     pub fn state_words(&self) -> u32 {
-        self.bones.len() as u32 * KEPT_WORDS
+        if self.on_gpu() { self.bones.len() as u32 * KEPT_WORDS } else { 0 }
     }
 }
 

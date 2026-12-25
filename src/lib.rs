@@ -17,4 +17,23 @@ pub mod cloth;
 pub mod shaders;
 pub mod slot;
 pub mod soft;
+mod time;
+pub use time::Timestamp;
+
+/// Why a definition cannot be submitted to a compute kernel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GpuError {
+    /// At least one bone is required.
+    Empty,
+    /// The kernel has fewer lanes than the set has bones.
+    Bones,
+    /// The capsule count exceeds shared memory capacity.
+    Capsules,
+    /// The ring row count exceeds shared memory capacity.
+    Rows,
+    /// The slot cannot be named by a 32-bit palette count.
+    Slot(usize),
+    /// Articulated draping requires CPU evaluation.
+    Drape,
+}
 pub use legato_math as linear;

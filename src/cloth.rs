@@ -7,6 +7,7 @@
 
 use crate::linear::{add, between, cross, dot, from_matrix, lerp, mat_mul, mat_vec, norm, on_segment, scale, sub, to_matrix, turning, unit, Affine, Mat3, Vec3, IDENTITY3};
 use crate::slot::Slot;
+use crate::Timestamp;
 
 pub mod fit;
 mod laid;
@@ -55,6 +56,39 @@ pub struct Leg {
     pub radii: [f64; 5],
 }
 
+/// A connected chain of tapered segments. For N slots, supply N+1 rest joints and
+/// 2N+1 positive radii alternating between joint and segment midpoint, starting at joint zero.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Collider {
+    /// Animated palette slot per segment.
+    pub slots: Vec<usize>,
+    /// Connected rest joints in chain order.
+    pub at: Vec<Vec3>,
+    /// Radius samples along the chain.
+    pub radii: Vec<f64>,
+}
+
+impl From<Leg> for Collider {
+    fn from(leg: Leg) -> Self {
+        Self { slots: leg.slots.to_vec(), at: leg.at.to_vec(), radii: leg.radii.to_vec() }
+    }
+}
+
+/// Why the CPU drape could not be prepared.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DrapeError {
+    /// Supply at least one root and one collider.
+    Empty,
+    /// The selection contains a missing or non-root bone.
+    InvalidRoot(usize),
+    /// A collider has invalid dimensions, a degenerate segment or invalid radius samples.
+    InvalidCollider(usize),
+    /// No selected cloth point lies in the support of a collider.
+    NoContacts,
+    /// The selected field cannot be indexed on this platform.
+    TooLarge,
+}
+
 /// What resets a cloth: more than `gap` seconds between frames, or a chain's root moving more than `jump` in one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Limits {
@@ -76,6 +110,30 @@ pub const JUMP: f64 = 1.0;
 pub fn gravity(up: [f32; 3], metres: f32) -> Vec3 {
     let pull = 9.80665 / f64::from(metres);
     up.map(|u| -f64::from(u) * pull)
+}
+
+/// Acceleration and a unit direction for geometry without a usable axis.
+/// A plain acceleration vector uses its direction, or negative Z at zero gravity.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Gravity {
+    acceleration: Vec3,
+    down: Vec3,
+}
+
+impl Gravity {
+    /// Choose the fallback independently of acceleration, including in zero gravity.
+    pub fn with_down(acceleration: Vec3, down: Vec3) -> Option<Self> {
+        if !norm(acceleration).is_finite() {
+            return None;
+        }
+        Some(Self { acceleration, down: unit(down)? })
+    }
+}
+
+impl From<Vec3> for Gravity {
+    fn from(acceleration: Vec3) -> Self {
+        Self { acceleration, down: unit(acceleration).unwrap_or([0.0, 0.0, -1.0]) }
+    }
 }
 
 /// One bone of a chain, at palette slot `slot`, its joint at rest `joint`; `after`, the chain's bone it hangs from.
@@ -141,8 +199,10 @@ pub struct Cloth {
     bones: Vec<Bone>,
     capsules: Vec<Capsule>,
     gravity: Vec3,
+    down: Vec3,
+    invalid_gpu_slot: Option<usize>,
     limits: Limits,
-    rows: Vec<Vec<u32>>,
+    rows: Vec<Vec<usize>>,
     springs: Vec<Spring>,
     laid: Option<Laid>,
 }
@@ -161,10 +221,26 @@ struct Bone {
     cone: (f64, f64),
 }
 
+#[derive(Clone, Copy, Debug)]
+enum Clock {
+    Seconds(f64),
+    Monotonic(Timestamp),
+}
+
+impl Clock {
+    fn since(self, was: Self) -> Option<f64> {
+        match (self, was) {
+            (Self::Seconds(now), Self::Seconds(old)) => (now > old).then_some(now - old),
+            (Self::Monotonic(now), Self::Monotonic(old)) => now.since(old).map(|us| us as f64 * 1e-6),
+            _ => Some(f64::INFINITY),
+        }
+    }
+}
+
 /// Simulation history and scratch storage for one instance of a cloth definition.
 #[derive(Clone, Debug)]
 pub struct State {
-    time: Option<f64>,
+    time: Option<Clock>,
     owed: f64,
     held: [Vec<Vec3>; 2],
     laid: [bool; 2],
@@ -180,7 +256,7 @@ pub struct State {
 }
 
 impl State {
-    /// Enable or disable the final drape pass over the configured legs for this instance.
+    /// Enable or disable the final drape pass over the configured colliders for this instance.
     pub fn set_drapes(&mut self, enabled: bool) {
         self.drapes = enabled;
     }
@@ -215,51 +291,102 @@ const OWN: f64 = 0.09;
 // A slower speed is none: a still body's fall into denormal numbers, which the processor takes twice as long over.
 const RESTS: f64 = 1e-12;
 
-/// The most bones a cloth swings.
+/// Workgroup size and bone limit of the compatibility constructor. See [`Cloth::new_cpu`].
 pub const BONES: usize = 128;
 
 impl Cloth {
-    /// `bones` swinging under `gravity` (an acceleration in the palette's space), out of `capsules`.
-    pub fn new(bones: &[Hung], capsules: Vec<Capsule>, gravity: Vec3, limits: Limits) -> Result<Cloth, Unswung> {
+    /// Prepare at most [`BONES`] bones. Use [`Cloth::new_cpu`] to exceed that limit.
+    /// The acceleration uses scene units per second squared.
+    pub fn new(bones: &[Hung], capsules: Vec<Capsule>, gravity: impl Into<Gravity>, limits: Limits) -> Result<Cloth, Unswung> {
         if bones.len() > BONES {
             return Err(Unswung::Long);
         }
-        let mut made: Vec<Bone> = Vec::with_capacity(bones.len());
+        Self::new_cpu(bones, capsules, gravity, limits)
+    }
+
+    /// Build chains independently of GPU limits. Supply an acceleration vector or [`Gravity`].
+    pub fn new_cpu(bones: &[Hung], capsules: Vec<Capsule>, gravity: impl Into<Gravity>, limits: Limits) -> Result<Self, Unswung> {
+        let Gravity { acceleration: gravity, down } = gravity.into();
+        let mut children = vec![None; bones.len()];
         for (at, h) in bones.iter().enumerate() {
-            if h.after.is_some_and(|a| a >= at) {
-                return Err(Unswung::AfterLater { bone: at });
+            if let Some(parent) = h.after {
+                if parent >= at {
+                    return Err(Unswung::AfterLater { bone: at });
+                }
+                if children[parent].replace(h.joint).is_some() {
+                    return Err(Unswung::Branch { bone: parent });
+                }
             }
-            let mut below = bones.iter().filter(|b| b.after == Some(at));
-            let next = below.next().map(|b| b.joint);
-            if below.next().is_some() {
-                return Err(Unswung::Branch { bone: at });
+        }
+        let mut made: Vec<Bone> = Vec::with_capacity(bones.len());
+        let mut slots = std::collections::BTreeSet::new();
+        for (at, h) in bones.iter().enumerate() {
+            let next = children[at];
+            if !slots.insert(h.slot) {
+                return Err(Unswung::Duplicate { bone: at });
             }
             if next.is_some() && h.swing.tip.is_some() {
                 return Err(Unswung::TipInside { bone: at });
             }
-            let tip = next.or(h.swing.tip).filter(|t| norm(sub(*t, h.joint)) > 1e-6).ok_or(Unswung::NoTip { bone: at })?;
+            let tip = next.or(h.swing.tip).ok_or(Unswung::NoTip { bone: at })?;
+            let length = norm(sub(tip, h.joint));
+            if !length.is_finite() || length <= 1e-6 {
+                return Err(Unswung::NoTip { bone: at });
+            }
             let root = h.after.map_or(at, |a| made[a].root);
             let omega = std::f64::consts::TAU * h.swing.stiff.max(0.0);
-            made.push(Bone { slot: h.slot, after: h.after, carries: next.is_some(), root, joint: h.joint, tip, length: norm(sub(tip, h.joint)), omega, damp: h.swing.damp.max(0.0), cone: h.swing.cone.clamp(0.0, std::f64::consts::PI).sin_cos() });
+            made.push(Bone { slot: h.slot, after: h.after, carries: next.is_some(), root, joint: h.joint, tip, length, omega, damp: h.swing.damp.max(0.0), cone: h.swing.cone.clamp(0.0, std::f64::consts::PI).sin_cos() });
         }
-        if let Some(capsule) = capsules.iter().position(|c| made.iter().any(|b| b.slot == c.slot)) {
+        if let Some(capsule) = capsules.iter().position(|c| slots.contains(&c.slot)) {
             return Err(Unswung::OnCloth { capsule });
-        }
-        if let Some(bone) = made.iter().enumerate().position(|(i, b)| made[..i].iter().any(|a| a.slot == b.slot)) {
-            return Err(Unswung::Duplicate { bone });
         }
         let rows = ring::rows(bones);
         let springs = made.iter().map(|b| Spring::over(b.omega, b.damp, TICK)).collect();
         let limits = Limits { gap: limits.gap.min(LONGEST_GAP), ..limits };
-        Ok(Cloth { bones: made, capsules, gravity, limits, rows, springs, laid: None })
+        let invalid_gpu_slot = made.iter().map(|b| b.slot).chain(capsules.iter().map(|c| c.slot))
+            .find(|&slot| table::slot_word(slot).is_err());
+        Ok(Cloth { bones: made, capsules, gravity, down, invalid_gpu_slot, limits, rows, springs, laid: None })
     }
 
-    /// Add the CPU drape pass for chains selected by root bone indices. Supply up to two legs
-    /// with two segments each. An unsupported count, empty selection or lack of contact candidates leaves draping disabled.
+    /// Compatibility adapter for two-segment colliders. Empty or invalid input disables draping.
+    /// Use [`Cloth::try_drape`] for error reporting and arbitrary segment counts.
     pub fn laid_over(mut self, legs: &[Leg], roots: &[usize]) -> Cloth {
-        let tips: Vec<Vec3> = self.bones.iter().map(|b| b.tip).collect();
-        self.laid = Laid::over(&self.bones, legs, roots, &ring::hoops(&self.rows, &tips, self.gravity));
+        let colliders: Vec<_> = legs.iter().copied().map(Collider::from).collect();
+        if self.prepare_drape(&colliders, roots, true).is_err() {
+            self.clear_drape();
+        }
         self
+    }
+
+    /// Prepare a CPU contact field for the selected root indices. Failure preserves the previous field.
+    /// Recreate instance state after changing the definition.
+    pub fn try_drape(&mut self, colliders: &[Collider], roots: &[usize]) -> Result<(), DrapeError> {
+        self.prepare_drape(colliders, roots, false)
+    }
+
+    fn prepare_drape(&mut self, colliders: &[Collider], roots: &[usize], guard_anchor: bool) -> Result<(), DrapeError> {
+        if roots.is_empty() || colliders.is_empty() {
+            return Err(DrapeError::Empty);
+        }
+        for &root in roots {
+            if self.bones.get(root).is_none_or(|bone| bone.after.is_some()) {
+                return Err(DrapeError::InvalidRoot(root));
+            }
+        }
+        let tips: Vec<Vec3> = self.bones.iter().map(|b| b.tip).collect();
+        let hoops = ring::hoops(&self.rows, &tips, unit(self.gravity).unwrap_or(self.down));
+        self.laid = Some(Laid::over(&self.bones, colliders, roots, &hoops, guard_anchor)?);
+        Ok(())
+    }
+
+    /// Whether this definition has a prepared contact field.
+    pub fn has_drape(&self) -> bool {
+        self.laid.is_some()
+    }
+
+    /// Remove the CPU contact field. Recreate instance state after changing the definition.
+    pub fn clear_drape(&mut self) {
+        self.laid = None;
     }
 
     /// Whether palette slot `slot` is one of its bones.
@@ -276,7 +403,7 @@ impl Cloth {
         self.bones.iter().map(|b| b.slot).chain(self.capsules.iter().map(|c| c.slot)).chain(self.laid.iter().flat_map(Laid::slots))
     }
 
-    /// The first slot a bone, a capsule or a leg of it reads at or past `len`, the palette's length.
+    /// The first bone, capsule or collider slot outside the palette of length `len`.
     pub fn past(&self, len: usize) -> Option<usize> {
         self.slots().find(|&s| s >= len)
     }
@@ -306,15 +433,33 @@ impl Cloth {
     /// Advance this definition's state at `now` seconds. Supply the animated palette or a saved
     /// row per cloth bone in `driven`. Recreate the state whenever the definition changes.
     pub fn advance<T: Slot>(&self, palette: &[T], driven: Option<&[T]>, state: &mut State, now: f64) -> Advanced {
-        if !now.is_finite() || state.time.is_some() && (state.was.joints.len() != self.bones.len() || state.was.capsules.len() != self.capsules.len()) {
+        if !now.is_finite() {
             return Advanced::Still;
         }
-        if self.out_of(palette.len()) || driven.is_some_and(|d| d.len() < self.bones.len()) || state.time.is_some_and(|t| now <= t) {
+        self.advance_clock(palette, driven, state, Clock::Seconds(now))
+    }
+
+    /// Advance on the same timeline as [`crate::soft::Soft::step_at`].
+    pub fn advance_at<T: Slot>(&self, palette: &[T], driven: Option<&[T]>, state: &mut State, now: Timestamp) -> Advanced {
+        self.advance_clock(palette, driven, state, Clock::Monotonic(now))
+    }
+
+    fn advance_clock<T: Slot>(&self, palette: &[T], driven: Option<&[T]>, state: &mut State, now: Clock) -> Advanced {
+        if state.time.is_some() && (state.was.joints.len() != self.bones.len() || state.was.capsules.len() != self.capsules.len()) {
             return Advanced::Still;
         }
+        if self.out_of(palette.len()) || driven.is_some_and(|d| d.len() < self.bones.len()) {
+            return Advanced::Still;
+        }
+        let elapsed = match state.time {
+            None => None,
+            Some(old) => match now.since(old) {
+                None => return Advanced::Still,
+                Some(dt) => Some(dt),
+            },
+        };
         let mut room = std::mem::take(&mut state.room);
         self.pose(palette, driven, &mut room);
-        let elapsed = state.time.map(|t| now - t);
         let mut moved = self.bones.iter().zip(state.was.joints.iter().zip(&room.now.joints)).filter(|(b, _)| b.after.is_none());
         let jumped = moved.any(|(_, (a, b))| norm(sub(*a, *b)) > self.limits.jump);
         let done = match elapsed {
@@ -388,7 +533,9 @@ impl Cloth {
             let mut turn = to_matrix(between(was, now));
             if state.laid[usize::from(earlier)] {
                 let (short, long) = (dot(was, was), dot(now, now));
-                stretch(&mut turn, now, scale(was, 1.0 / short - 1.0 / (short * long).sqrt()));
+                if short > 0.0 && long > 0.0 {
+                    stretch(&mut turn, now, scale(was, 1.0 / short - 1.0 / (short * long).sqrt()));
+                }
             }
             out[b.slot] = T::of(Affine::about(turn, driven, joint).then_after(&skin));
         }
@@ -474,14 +621,12 @@ impl Cloth {
         for row in &self.rows {
             let (mut off, mut speed) = ([0.0; 3], [0.0; 3]);
             for &k in row {
-                let k = k as usize;
                 off = add(off, sub(state.tips[k], state.aims[k]));
                 speed = add(speed, state.speeds[k]);
             }
             let share = (1.0 - keep) / row.len() as f64;
             let (off, speed) = (scale(off, share), scale(speed, share));
             for &k in row {
-                let k = k as usize;
                 let tip = add(state.aims[k], add(off, scale(sub(state.tips[k], state.aims[k]), keep)));
                 state.shares[k] = scale(sub(tip, state.tips[k]), each);
                 state.tips[k] = tip;
@@ -491,7 +636,7 @@ impl Cloth {
     }
 
     fn held(&self, b: &Bone, joint: Vec3, target: Vec3, tip: Vec3, capsules: &[(Vec3, Vec3, f64)]) -> (Vec3, Vec3, Vec3) {
-        let aim = unit(sub(target, joint)).unwrap_or([0.0, 0.0, -1.0]);
+        let aim = unit(sub(target, joint)).unwrap_or(self.down);
         let mut tip = tip;
         for &(a, z, radius) in capsules {
             let near = on_segment(a, z, tip);
