@@ -16,7 +16,9 @@ impl Timestamp {
 
     /// Convert nonnegative finite seconds to the nearest microsecond, rejecting overflow.
     pub fn from_seconds(seconds: f64) -> Option<Self> {
-        Self::from_duration(Duration::try_from_secs_f64(seconds).ok()?)
+        // The f64 representation of u64::MAX is the exclusive upper bound 2^64.
+        let micros = (seconds * 1e6).round();
+        (seconds >= 0.0 && micros < u64::MAX as f64).then_some(Self(micros as u64))
     }
 
     /// Round a duration to the nearest microsecond. A half microsecond rounds up.
