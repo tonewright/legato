@@ -35,4 +35,4 @@ Include dropout, same-instant return, scaled chains, moving capsules and the pre
 
 A host can define the function-like macro `LEGATO_OBSERVE_STEP(lane, spring, lever, own, added)` before including the soft kernel. The hook runs on fresh steps of held, active springs with a nonzero lever. It sees the local transform before parent composition and skin weights. It must not synchronize the group or mutate simulation state. Leave it undefined to omit observation.
 
-The [layout tests](../tests/shaders.rs) compare HLSL constants to the Rust layouts. Source checks alone cannot prove numerical agreement. Keep matched CPU and GPU pose cases in each rendering integration.
+Run the [standalone D3D11 comparison](REPLAY.md#shader-replay) to exercise both kernels against the CPU. The [layout tests](../tests/shaders.rs) compare HLSL constants to the Rust layouts. Source checks alone cannot prove numerical agreement. Keep matched CPU and GPU pose cases in each rendering integration.

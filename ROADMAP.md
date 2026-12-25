@@ -10,8 +10,7 @@
 ## Verify the frozen 0.2.0 contract
 
 - Repeat the [portability cases](tests/portability.rs) on other CPU architectures, including colliders spanning multiple SIMD groups.
-- Confirm the software replay of spring dropout, late rows, scaled joints and moving capsules on physical GPUs.
-- Replay the zero-gravity and collapsed-axis cases through a real GPU adapter with the 18-word cloth header.
+- Repeat the [RTX 4090 replay](docs/REPLAY.md#shader-replay) on additional vendors and a DXIL runtime.
 - Measure large CPU sets and the dense drape preparation cost on a second consumer.
 - Extend GPU coverage for articulated draping only with a matching CPU reference.
 - Document tolerance budgets for large world coordinates and packed palettes.

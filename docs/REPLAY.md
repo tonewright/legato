@@ -51,13 +51,21 @@ cargo test -p legato --lib --locked --offline -- cloth::rate_tests archived_60 -
 cargo run --release --quiet --locked --offline --example chain
 ```
 
-### Shader smoke test
+### Shader replay
 
-Temporary standalone bindings compiled both headers with warnings treated as errors under FXC (cs_5_0) and DXC (cs_6_0). The FXC binaries ran on Direct3D 11 WARP, the Windows software renderer. The comparison used an absolute tolerance of 0.0005 per output matrix or translation component against the CPU replay.
+Run the [D3D11 comparison](../tools/lab/gpu/check.ps1) from the root with PowerShell 7, Visual Studio C++ x64 tools and a Windows SDK containing both shader compilers.
 
-| Kernel | Dispatches | Largest absolute difference | Components outside tolerance |
-| --- | ---: | ---: | ---: |
-| Springs | 244 | 8.20 × 10⁻⁷ | 0 |
-| Cloth | 942 | 3.04 × 10⁻⁶ | 0 |
+```powershell
+pwsh -File tools/lab/gpu/check.ps1 -Hardware
+```
 
-Cases included both spring responses, missing and late rows, scaled chains, moving capsules, clock rollover and history resets. The temporary harness is outside the crate. Physical GPU execution and [consumer bindings](GPU.md) still need independent verification.
+Omit `-Hardware` for WARP only. Both kernels compile with warnings as errors under FXC (cs_5_0) and DXC (cs_6_0). D3D11 executes the FXC binaries. The [fixture generator](../tools/lab/src/bin/fixtures.rs) evaluates identical f32 pose rows on the Rust CPU solver. Each output matrix and translation component must differ by less than 0.0005. Nonfinite differences, truncated records and missing signed clock carry also fail the run.
+
+| Device | Kernel | Dispatches | Largest absolute difference | Outside tolerance |
+| --- | --- | ---: | ---: | ---: |
+| Windows WARP | Springs | 244 | 8.20 × 10⁻⁷ | 0 |
+| Windows WARP | Cloth | 1,184 | 4.24 × 10⁻⁶ | 0 |
+| NVIDIA GeForce RTX 4090 | Springs | 244 | 2.84 × 10⁻⁷ | 0 |
+| NVIDIA GeForce RTX 4090 | Cloth | 1,184 | 4.08 × 10⁻⁶ | 0 |
+
+Each device saw both responses, missing and late spring rows, current and previous poses, scaled chains, moving capsules, clock rollover and history resets. Cloth runs at 30, 60 and 144 Hz, with an additional 60 Hz case for zero gravity and a collapsed segment. The table rounds maxima up. The test bindings live outside the library. Real integrations still need to validate their own storage, synchronization and pose conversion.

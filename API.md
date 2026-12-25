@@ -1,6 +1,6 @@
 # Legato 0.2.0 API
 
-**Frozen for integration · 0.2.0 unreleased.** This document defines the Rust and compute contracts for new consumers. The [declaration snapshot](docs/api-0.2.0.txt) records both crates, packed layouts and shader callbacks. [Standalone verification](docs/REPLAY.md#standalone-verification) covers Windows CPU builds and software shader execution. Hardware and consumer checks remain open. The 0.1 API is retired.
+**Frozen for integration · 0.2.0 unreleased.** This document defines the Rust and compute contracts for new consumers. The [declaration snapshot](docs/api-0.2.0.txt) records both crates, packed layouts and shader callbacks. [Standalone verification](docs/REPLAY.md#standalone-verification) covers Windows CPU builds, software shader execution and an RTX 4090 replay. Consumer integration remains open. The 0.1 API is retired.
 
 ## One simulation frame
 
