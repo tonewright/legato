@@ -2,7 +2,7 @@
 
 Legato adds spring and cloth motion to animated skeletons in Rust. Supply a pose and a timestamp. Legato writes updated bone transforms into your output buffer.
 
-**0.2.0 · Unreleased** · Rust 1.95 · No external crate dependencies · [GPL-3.0-or-later](LICENSE)
+**0.2.0 · Released** · Rust 1.95 · No external crate dependencies · [GPL-3.0-or-later](LICENSE)
 
 [Install](docs/DEPENDENCIES.md) · [API](API.md) · [Motion lab](tools/lab/README.md) · [GPU guide](docs/GPU.md)
 
