@@ -1,38 +1,46 @@
-# GPU contract
+# Run Legato on the GPU
 
-The [shader sources](../shaders) are embedded in `legato::gpu::HEADERS` as include names and UTF-8 text. Supply them to the host compiler. Compile each solver in a separate translation unit. Both include the shared transform functions and their own table constants.
+The host compiles HLSL, binds buffers, schedules compute work and synchronizes reads. Start with the [CPU example](../API.md#one-simulation-frame) as your reference.
+
+## Limits
+
+| Kernel | Bones per group | Threads | Other limits |
+| --- | ---: | ---: | --- |
+| [`soft_swing`](../shaders/soft_step.hlsli) | 1–32 | 32 | Gap must fit in `u32` microseconds |
+| [`cloth_swing`](../shaders/cloth_step.hlsli) | 1–128 | 128 | 64 capsules, 64 shared rows, no articulated draping |
+
+Slots must be below `u32::MAX`. If `prepare_gpu()` returns [`GpuError`](../src/gpu.rs), use the CPU or split independent groups. Keep connected chains together.
 
 ## Tables and storage
 
-Use `Soft::prepare_gpu()` or `Cloth::prepare_gpu()` from the revision that supplies the headers. Both report a [`GpuError`](../src/gpu.rs) for an unsupported dispatch.
+1. **Compile** each solver separately. `gpu::HEADERS` provides the include names and source text. Implement the callbacks declared at the top of each kernel.
+2. **Pack** the definition with `Soft::prepare_gpu()` or `Cloth::prepare_gpu()`. Upload `Prepared::words()` once. All offsets and sizes count 32-bit words.
+3. **Allocate** `state_words()` zeroed words per instance. Clear history when reassigning storage.
+4. **Dispatch** one group per set. Use `kernel()` and `threads()` to select the pass. Every lane must enter the kernel, including idle lanes. Order writes before later reads.
 
-**Layout change** — The cloth header now has 18 words. `CLOTH_DOWN` at word 15 holds three f32 values for the normalized fallback direction. Repack cached tables, clear instance history and recompile the matching headers together. The [packed validators](../src/gpu/validation.rs) check both layouts. Use `gpu::soft::holds` for springs and `gpu::cloth::holds` for chains. Pass a slice starting at the table header and the available palette count. Trailing words are allowed. Spring layout is unchanged.
+Keep both crates, shaders and packed data on the same revision. Recompile both kernels, repack tables and clear history when updating. The 18-word cloth header stores the three-component fallback direction at `CLOTH_DOWN` (word 15).
 
-Offsets in the tables are counted in 32-bit words. GPU times are wrapping microseconds. Use a distinct zero-initialized state range per instance, clear it on reassignment and order writes before subsequent reads. Allocate one group per set. Every lane in the group enters the kernel, including lanes with no bone.
+### Validation
 
-| Kernel | Threads per group | Host supplies |
-| --- | --- | --- |
-| `soft_swing` in [soft_step.hlsli](../shaders/soft_step.hlsli) | 32 | Table and state word access, source rows, output rows and root travel |
-| `cloth_swing` in [cloth_step.hlsli](../shaders/cloth_step.hlsli) | 128 | Table and state access, the current palette, translations relative to the first row and output writes |
+Packing checks the converted `f32` values. A collapsed rest segment, a stretch rounded to one, a nonfinite value or a nonzero parameter rounded to zero can cause `GpuError::Number`.
 
-The prototypes at the start of each header define the required callbacks. Cloth callback `row_of(slot, origin)` subtracts the supplied origin from the translation. `cloth_put` receives the final translation with the origin restored. `cloth_clock` writes the three consecutive words beginning at `KEPT_STOOD`. Store the `KEPT_OWED` word unchanged. It carries a signed remainder in thirds of a microsecond. The value `0xffffffff` represents a one-unit deficit after timestamp rounding. Clear history when reassigning an instance.
-
-Read `Prepared::kernel()` and `threads()` to select the entry point and group size. Upload `words()` once per definition and allocate `state_words()` zeroed words per instance. The layouts are in `gpu::soft` and `gpu::cloth`.
-
-Spring sets require 1–32 bones and a gap that fits in u32 microseconds. Cloth supports 1–128 bones, 64 capsules and 64 shared rows. Slots must be below `u32::MAX`. Articulated draping requires CPU evaluation. On preparation failure, keep the full definition on the CPU or partition independent groups. Packing rejects nonfinite f32 values and nonzero parameters that round to zero. Hosts must check their own per-frame palette conversions.
-
-Validate available palette, table and state storage before dispatch. The host chooses buffer layouts, resource transitions and fences. Supply `Timestamp::wrapping_micros()` to either shader and discard stale history after a clock discontinuity.
+For cached tables, call `gpu::soft::holds(words, slots)` or `gpu::cloth::holds(words, slots)`. Start the slice at the header and pass the available palette count as `u32`. Trailing words are allowed. Check per-frame transforms and buffer capacities separately.
 
 ## Frame parity
 
-For a spring that disappears, the shader keeps the prior displacement for the previous-frame pass. Supply the availability and animated rows of the requested frame via `soft_row`. Resubmitting the same instant can fill missing rows at rest. Existing rows must not integrate twice. The host tracks full timestamps and filters older samples before converting to the wrapping clock.
+Track full timestamps on the host. Filter older samples before passing `Timestamp::wrapping_micros()` to the shader. Reset history after a rewind or a full 32-bit clock cycle without a step.
 
-Cloth uses the animated segment length for display, interpolating the previous and current lengths at each substep. Capsule radii use the largest basis length from the current transform. The CPU-only articulated mask has no effect on a compute dispatch.
+| Callback | Required behavior |
+| --- | --- |
+| `soft_row` | Supply the requested frame's transform and availability. Preserve prior displacement for one frame after dropout. Late rows can initialize at the same timestamp without advancing existing rows. |
+| `row_of(slot, origin)` | Subtract the origin from the translation. |
+| `cloth_put` | Write the final transform. The kernel has already restored the origin. |
+| `cloth_clock` | Store three consecutive words starting at `KEPT_STOOD`. Preserve `KEPT_OWED` bit for bit. |
 
-Include dropout, same-instant return, scaled chains, moving capsules and the previous-frame pass in adapter comparisons. Recompile both kernels with the frozen headers even if a cached table has the right size.
+The cloth clock counts thirds of a microsecond. A tick spans 25,000 units. When rounding leaves the clock one unit short, it completes the tick and carries a signed deficit of one (`0xffffffff`).
+
+Compare current and previous poses against the CPU. Include late rows, scaled segments and moving capsules. See the [D3D11 test bindings](../tools/lab/gpu) and [replay instructions](REPLAY.md#shader-replay).
 
 ## Optional observations
 
-A host can define the function-like macro `LEGATO_OBSERVE_STEP(lane, spring, lever, own, added)` before including the soft kernel. The hook runs on fresh steps of held, active springs with a nonzero lever. It sees the local transform before parent composition and skin weights. It must not synchronize the group or mutate simulation state. Leave it undefined to omit observation.
-
-Run the [standalone D3D11 comparison](REPLAY.md#shader-replay) to exercise both kernels against the CPU. The [layout tests](../tests/shaders.rs) compare HLSL constants to the Rust layouts. Source checks alone cannot prove numerical agreement. Keep matched CPU and GPU pose cases in each rendering integration.
+Define `LEGATO_OBSERVE_STEP(lane, spring, lever, own, added)` before including the spring kernel. It reports local motion before parent transforms and skinning. It runs only on new steps for active springs with a nonzero lever. The hook must neither synchronize the group nor modify simulation state.

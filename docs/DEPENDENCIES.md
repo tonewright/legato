@@ -1,7 +1,30 @@
-# Dependencies
+# Add Legato to a Rust project
 
-`legato` depends only on the workspace member `legato-math`. Both packages use the Rust standard library, target Rust 1.95 or later and disable registry publication. Neither requires a build script, a native SDK, host features, external Git dependencies or a sibling checkout.
+Use Rust 1.95 or later. Both crates are available from Git. Registry publication is disabled.
 
-The repository pins its development toolchain. The examples, tests and shader source ship in the checkout. Python 3.11 or later runs the optional source audit, benchmark chart and browser demo builder. The [lab](../tools/lab/README.md) is a separate workspace for verification and examples. The consuming application selects its GPU compiler and optimization profiles.
+## Cargo.toml
 
-The [simulation API](../API.md) exposes common transform types and vector helpers through `legato::math`. Use `legato-math` directly for advanced geometry or four-lane arithmetic. When consuming both crates from Git, use the same URL and revision so each transform has one Rust type identity.
+This example pins a [verified 0.2.0 revision](https://github.com/tonewright/legato/commit/dace53570f68c5b9de4138b5bba659d444874881). The SSH URL requires repository access.
+
+```toml
+[dependencies]
+legato = { git = "ssh://git@github.com/tonewright/legato.git", rev = "dace53570f68c5b9de4138b5bba659d444874881" }
+```
+
+Run `cargo check`, then try the [frame loop](../API.md#one-simulation-frame).
+
+## Which crate do I need?
+
+- `legato` includes both solvers and common transforms through `legato::math`.
+- Add [`legato-math`](../crates/legato-math/README.md) for geometry, rotations or four-lane arithmetic. Use the same Git URL and revision so both crates share the same Rust types.
+
+Both crates use the standard library. The only Cargo dependency is the local math crate.
+
+## Optional tools
+
+| Task | Requirements |
+| --- | --- |
+| [Source checks](../CONTRIBUTING.md) and benchmark chart | Python 3.11+ |
+| [Browser demo](../tools/lab/README.md) | Python 3.11+ and the WebAssembly target |
+| [GPU integration](GPU.md) | Your HLSL compiler and graphics API |
+| [D3D11 replay](REPLAY.md#shader-replay) | Windows, PowerShell 7, MSVC and Windows SDK |

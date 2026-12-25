@@ -9,6 +9,4 @@ The initial source comes from the GPL-3.0-or-later Overtone workspace at commit 
 | `runtime/overtone/src/host/passes/` soft step, cloth arithmetic, transform math and layouts | `shaders/` |
 | `runtime/overtone/src/core/overtone-drive/tests/cloth_pin.rs` table cases | `tests/cloth_table.rs` |
 
-The [response snapshot](REPLAY.md) retains the 60 Hz samples from the synthetic Classic and Directional comparison recorded before the split. Its inputs are defined in [response.rs](../src/response.rs). The CSV stores the 3D magnitudes and signed vertical offsets in millimetres, rounded to seven decimal places.
-
-This is a source extraction. The consumer keeps runtime scheduling, draw jobs, the graphics fixture runner and generated device binaries. No models, recordings, proprietary data or host credentials are included.
+The [reference data](REPLAY.md) comes from a synthetic 60 Hz CPU replay recorded before extraction. It contains no models, personal recordings or game data. Hosts retain their own render passes, storage bindings and compiled shaders.

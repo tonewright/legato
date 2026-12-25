@@ -1,17 +1,17 @@
 # Roadmap
 
-## Verify the extraction
+## Integration
 
-- Validate the HLSL adapters with a consumer and replay identical pose inputs on the CPU and GPU.
-- Compare a hard stop and a landing across 30, 60 and 120 Hz. Record peak offset, return time and any persistent energy.
-- Extend the [allocation measurements](docs/PERFORMANCE.md) to articulated draping and irregular frame intervals.
+- Compare CPU and GPU poses in a consumer using the same inputs.
+- Measure peak offset, return time and residual motion after stops and landings at 30, 60 and 120 Hz.
+- Check [allocations](docs/PERFORMANCE.md) during articulated draping and irregular frame intervals.
+- Set error tolerances for large coordinates and packed palettes.
 
-## Verify the frozen 0.2.0 contract
+## Further testing
 
-- Repeat the [portability cases](tests/portability.rs) on other CPU architectures, including colliders spanning multiple SIMD groups.
-- Repeat the [RTX 4090 replay](docs/REPLAY.md#shader-replay) on additional vendors and a DXIL runtime.
-- Measure large CPU sets and the dense drape preparation cost on a second consumer.
-- Extend GPU coverage for articulated draping only with a matching CPU reference.
-- Document tolerance budgets for large world coordinates and packed palettes.
+- Run [portability tests](tests/portability.rs) on more CPU architectures, including contacts across SIMD groups.
+- Repeat the [GPU replay](docs/REPLAY.md#shader-replay) on other vendors' hardware and a DXIL runtime.
+- Measure large rigs and drape setup costs in a second consumer.
+- Verify any GPU draping implementation against a CPU reference.
 
-Changes to response curves need separate reference measurements. The extraction preserves the existing tuning for valid inputs.
+Record new reference measurements whenever a response curve changes.

@@ -1,10 +1,10 @@
 # Contributing
 
-Start with a synthetic case that exposes the issue. For a solver change, report the pose, units, sample rate, input speed, peak offset and return time. Include a stationary case and a discontinuity. Keep data from commercial games and personal recordings out of this repository.
+Start with the smallest synthetic rig that reproduces the issue. Keep game assets and personal recordings out of the repository.
 
-## Verification
+## Run the checks
 
-Run the following from the root with the pinned Rust toolchain installed.
+Use the repository root, the pinned Rust toolchain and Python 3.11+.
 
 ```sh
 python tools/test_audit.py
@@ -16,10 +16,17 @@ cargo clippy --locked --offline --workspace --all-targets -- -D warnings
 cargo doc --locked --offline --workspace --no-deps
 ```
 
-The [verification workflow](.github/workflows/check.yml) repeats tests in release mode, denies missing documentation and checks the separate tooling workspace. Run the [Windows shader replay](docs/REPLAY.md#shader-replay) when changing solver math or layouts.
+[CI](.github/workflows/check.yml) also runs release tests, checks for missing documentation and verifies the lab workspace.
 
-The source check inspects dependency boundaries, shader includes and the frozen [declaration list](docs/api-0.2.0.txt). Run `python tools/api_surface.py` to inspect the current list. Keep the 0.2.0 snapshot fixed during integration. This source comparison cannot replace compilation or behavioral tests. The Rust suite exercises the solvers and packed layouts. A GPU consumer must also compile its adapters and compare the resulting poses to the CPU cases.
+## Before opening a pull request
 
-Keep [API.md](API.md) and its [public tests](tests/api.rs) in sync with exported behavior. Describe interface or unit changes in [DECISIONS.md](DECISIONS.md), update the examples, and record compatibility changes in [CHANGELOG.md](CHANGELOG.md). The [lab guide](tools/lab/README.md) covers browser verification. Run the separate workspace's formatting, Clippy and test commands after changing a lab tool.
+| Change | Include |
+| --- | --- |
+| Solver | Pose, units, frame rate, speed, peak offset and return time. Test rest and a sudden jump. |
+| Solver math or GPU layout | [Shader replay](docs/REPLAY.md#shader-replay) and CPU comparison using identical poses |
+| Public behavior | [API guide](API.md), [tests](tests/api.rs), examples and [changelog](CHANGELOG.md). Record interface or unit decisions in [DECISIONS.md](DECISIONS.md). |
+| [Lab tools](tools/lab/README.md) | Run formatting, Clippy and tests with `--manifest-path tools/lab/Cargo.toml`. Verify the browser build for demo changes. |
 
-Contributions retain their attribution and use the repository's GPL-3.0-or-later license.
+The [0.2.0 API snapshot](docs/api-0.2.0.txt) is frozen. Inspect declarations with `python tools/api_surface.py`. Keep the snapshot unchanged during integration.
+
+Contributions retain their attribution and use [GPL-3.0-or-later](LICENSE).

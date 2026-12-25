@@ -1,33 +1,39 @@
-# Boundaries
+# Prepare a rig
 
-| Legato owns | A consumer owns |
-| --- | --- |
-| Motion of tips relative to animated joints | Skeleton discovery, names, retargeting and rest pose |
-| Spring integration, chains, cone limits, rings, capsules and articulated draping | Deciding which bones and surfaces participate |
-| Fitting geometry supplied as points | File formats, mesh editing, weight painting and baking |
-| Pose transforms and additive delta rows | Palette allocation, skinning, rendering and presentation |
-| Packed tables and HLSL arithmetic | Device bindings, dispatches, synchronization and readback |
-| Generic presets, probes and synthetic motion cases | Rig-specific tuning, controls, user settings and visual acceptance |
-
-The simulation receives joint locations and numbered slots. A spring can drive a strap, a pendant or a soft region with the same API. Region names and silhouette rules belong to the authoring application.
-
-Cloth models chains of bones. The host supplies the skin weights. The library does not simulate arbitrary cloth triangles.
+Legato simulates bones. Your engine supplies animation, skinning, time and rendering. Cloth uses chains of bones to move a weighted mesh. It does not simulate individual triangles.
 
 ## Porting a rig
 
-| Assumption | Consequence for a new caller |
-| --- | --- |
-| [Bind-space transforms](../src/slot.rs) | Compose the skeleton hierarchy and remove the bind pose before passing rows. A local joint rotation alone does not describe the motion of the tip. |
-| [Gravity relative to the rest pose](../src/cloth.rs) | Cloth assumes the rest shape already includes sag. Both CPU and GPU apply the difference between gravity and gravity rotated by the animated bone. An identity transform gives zero extra pull. |
-| [Vertical direction](../src/cloth/ring.rs) | Fitting and ring ordering use gravity when available. Choose a fallback with `Gravity::with_down` for zero gravity or collapsed animated segments. A plain zero vector defaults to negative Z. |
-| [Articulated draping](../src/cloth/laid.rs) | One or more chains of tapered segments can push the same contact field. The CPU processes segments four at a time. Each articulated joint may span a group boundary. |
-| [Set sizes](../src/soft.rs) | Both constructors accept large CPU sets. Only split sets where the groups are independent. |
-| [GPU packing](../src/cloth/table.rs) | Map external IDs to dense slots. A 32-bit palette count cannot address slot 4294967295 or above. `prepare_gpu` reports invalid slots and unsupported configurations. |
+1. Resolve bone names and compose the local transforms through the skeleton hierarchy.
+2. For each bone, multiply its current global transform by its inverse global bind transform. At rest, this should give the identity.
+3. Store the transforms in a [palette](../API.md#palette-planning). Assign each bone a slot and list parents before children.
+4. Define joints, tips and collision geometry in the same bind space.
+5. [Step and evaluate](../API.md#one-simulation-frame) before skinning. Check the tip position before debugging mesh weights.
 
-### Units and time
+## Units and time
 
-For a Y-up rig measured in centimetres, use `Gravity::earth([0.0, 1.0, 0.0], 0.01)` and `jump: 100.0` for a one-metre reset. For a Z-up rig in metres, use `Gravity::earth([0.0, 0.0, 1.0], 1.0)` and `jump: 1.0`. Slot translations, rest points, radii and root displacement must all use the same scale. A rest segment must be longer than 0.000001 scene units.
+Pick one length unit for positions, radii, translations, root travel and jump thresholds. Supply acceleration in scene units per second squared.
 
-Use [`Timestamp`](../src/time.rs) for both solvers. Each instance keeps the full microsecond count. GPU passes receive `wrapping_micros()`. Clear GPU history on a rewind or after a full 32-bit cycle without a step.
+| Rig | Gravity | Reset after a 1 m jump |
+| --- | --- | --- |
+| Y up, centimetres | `Gravity::earth([0.0, 1.0, 0.0], 0.01)` | `jump: 100.0` |
+| Z up, metres | `Gravity::earth([0.0, 0.0, 1.0], 1.0)` | `jump: 1.0` |
 
-CPU cloth caps the configured reset gap at 0.25 s. Cloth normally advances in 1/120 s ticks. The CPU and shader count thirds of a microsecond so a tick spans exactly 25,000 units. When a timestamp falls one unit short of a tick, the solver completes it and carries the deficit into the next frame. If five or more ticks are due, it divides the elapsed time across four longer steps.
+`Gravity::earth` requires a nonzero up vector and positive metres per unit. To supply acceleration directly, use `.into()`. A zero vector defaults to negative Z for fitting, ring order and collapsed segments.
+
+For zero gravity with Y up, set the fallback explicitly.
+
+```rust
+use legato::cloth::Gravity;
+
+let gravity = Gravity::with_down([0.0; 3], [0.0, -1.0, 0.0]).unwrap();
+```
+
+Use one [timestamp](../API.md#units-time-and-failure) per frame. Cloth targets 120 Hz and takes at most four steps per update. If five or more ticks are due, it divides the elapsed time into four longer steps.
+
+## Choose a backend
+
+- **CPU** supports large connected sets and [articulated draping](SIMULATION.md#articulated-draping). Reuse [spring storage](../API.md#reusable-evaluation-storage) for sets above 32 bones.
+- **GPU** requires a [supported definition](GPU.md#limits) and host-provided bindings. Map sparse IDs to dense slots before packing. Split only independent groups.
+
+[Portability tests](../tests/portability.rs) cover scale, rollover and contact across multiple groups of segments.
