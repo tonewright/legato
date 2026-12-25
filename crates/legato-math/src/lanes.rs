@@ -45,8 +45,11 @@ impl Four {
     /// Load four lanes in array order.
     #[inline(always)]
     pub const fn of(each: [f32; 4]) -> Four {
-        // SAFETY: both are sixteen bytes of any bits.
-        Four(unsafe { std::mem::transmute::<[f32; 4], Held>(each) })
+        #[cfg(target_arch = "x86_64")]
+        // SAFETY: both representations accept every 16-byte bit pattern.
+        return Four(unsafe { std::mem::transmute::<[f32; 4], Held>(each) });
+        #[cfg(not(target_arch = "x86_64"))]
+        Four(each)
     }
 
     /// `one` in every place.
@@ -58,8 +61,11 @@ impl Four {
     /// Return the lanes in their original order.
     #[inline(always)]
     pub const fn each(self) -> [f32; 4] {
-        // SAFETY: both are sixteen bytes of any bits.
-        unsafe { std::mem::transmute::<Held, [f32; 4]>(self.0) }
+        #[cfg(target_arch = "x86_64")]
+        // SAFETY: both representations accept every 16-byte bit pattern.
+        return unsafe { std::mem::transmute::<Held, [f32; 4]>(self.0) };
+        #[cfg(not(target_arch = "x86_64"))]
+        self.0
     }
 
     /// Square root per lane. Negative inputs yield NaN.

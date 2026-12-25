@@ -53,7 +53,7 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup target add wasm32-unknown-unknown
-      - run: cargo check --target wasm32-unknown-unknown --workspace --all-targets --locked --offline
+      - run: cargo clippy --target wasm32-unknown-unknown --workspace --all-targets --locked --offline -- -D warnings
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
