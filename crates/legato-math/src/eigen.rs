@@ -42,10 +42,11 @@ pub fn symmetric_eigen(a: &Mat3) -> ([f64; 3], [Vec3; 3]) {
                 row[p] = c * akp - s * akq;
                 row[q] = s * akp + c * akq;
             }
-            for k in 0..3 {
-                let (apk, aqk) = (a[p][k], a[q][k]);
-                a[p][k] = c * apk - s * aqk;
-                a[q][k] = s * apk + c * aqk;
+            let (top, bottom) = a.split_at_mut(q);
+            for (x, y) in top[p].iter_mut().zip(&mut bottom[0]) {
+                let (apk, aqk) = (*x, *y);
+                *x = c * apk - s * aqk;
+                *y = s * apk + c * aqk;
             }
             for row in v.iter_mut() {
                 let (vp, vq) = (row[p], row[q]);
