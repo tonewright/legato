@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 stringwright
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::{add, dot, scale, sub, Vec3};
+use crate::{Vec3, add, dot, scale, sub};
 
 /// The point of the segment from `a` to `z` nearest `p`.
 pub fn on_segment(a: Vec3, z: Vec3, p: Vec3) -> Vec3 {

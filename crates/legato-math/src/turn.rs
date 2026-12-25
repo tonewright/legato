@@ -3,7 +3,7 @@
 
 //! Turns as unit quaternions, `w, x, y, z` with `w` at least zero where a matrix gives one.
 
-use crate::{cross, dot, mat_mul, mat_vec, scale, sub, transpose, unit, Mat3, Vec3};
+use crate::{Mat3, Vec3, cross, dot, mat_mul, mat_vec, scale, sub, transpose, unit};
 
 /// A turn: `w, x, y, z`, unit.
 pub type Quat = [f64; 4];
@@ -25,11 +25,7 @@ pub fn conjugate(q: Quat) -> Quat {
 
 pub fn normalised(q: Quat) -> Quat {
     let n = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
-    if n < 1e-12 {
-        NO_TURN
-    } else {
-        q.map(|c| c / n)
-    }
+    if n < 1e-12 { NO_TURN } else { q.map(|c| c / n) }
 }
 
 pub fn to_matrix(q: Quat) -> Mat3 {
@@ -111,7 +107,11 @@ pub fn turning(a: Vec3, b: Vec3) -> Mat3 {
     }
     let c = cross(a, b);
     let [x, y, z] = scale(c, 1.0 / (1.0 + d));
-    [[d + x * c[0], x * c[1] - c[2], x * c[2] + c[1]], [y * c[0] + c[2], d + y * c[1], y * c[2] - c[0]], [z * c[0] - c[1], z * c[1] + c[0], d + z * c[2]]]
+    [
+        [d + x * c[0], x * c[1] - c[2], x * c[2] + c[1]],
+        [y * c[0] + c[2], d + y * c[1], y * c[2] - c[0]],
+        [z * c[0] - c[1], z * c[1] + c[0], d + z * c[2]],
+    ]
 }
 
 /// The turn a share `t` of the way from `a` to `b`, the short way round.

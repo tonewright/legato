@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use super::Hung;
-use legato_math::{add, cross, dot, norm, scale, sub, unit, Vec3};
+use legato_math::{Vec3, add, cross, dot, norm, scale, sub, unit};
 
 struct Chain {
     rows: Vec<(usize, f64)>,
@@ -65,7 +65,11 @@ const OPEN: f64 = 2.5;
 
 /// The bones beside each other around each of `rows`, whose bones end at `tips` and hang along `down`.
 pub(super) fn hoops(rows: &[Vec<usize>], tips: &[Vec3], down: Vec3) -> Vec<Hoop> {
-    let across = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]].into_iter().filter_map(|a| unit(cross(down, a))).next().unwrap_or([1.0, 0.0, 0.0]);
+    let across = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
+        .into_iter()
+        .filter_map(|a| unit(cross(down, a)))
+        .next()
+        .unwrap_or([1.0, 0.0, 0.0]);
     let beside = cross(down, across);
     let mut hoops = Vec::new();
     for row in rows {
@@ -77,7 +81,8 @@ pub(super) fn hoops(rows: &[Vec<usize>], tips: &[Vec3], down: Vec3) -> Vec<Hoop>
         let mut on: Vec<usize> = row.clone();
         on.sort_by(|&a, &b| around(a).total_cmp(&around(b)));
         let last = if on.len() > 2 { on.len() } else { 1 };
-        let each: Vec<(Hoop, f64)> = (0..last).map(|i| (on[i], on[(i + 1) % on.len()])).map(|h| (h, norm(sub(tips[h.0], tips[h.1])))).collect();
+        let each: Vec<(Hoop, f64)> =
+            (0..last).map(|i| (on[i], on[(i + 1) % on.len()])).map(|h| (h, norm(sub(tips[h.0], tips[h.1])))).collect();
         let mut wide: Vec<f64> = each.iter().map(|e| e.1).collect();
         wide.sort_by(f64::total_cmp);
         let open = OPEN * wide[wide.len() / 2];

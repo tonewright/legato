@@ -4,7 +4,7 @@
 //! A damped spring moved over a step as it moves in time: the closed form, so a step's length changes how often its
 //! push is read and nothing else.
 
-use legato_math::{add, scale, Vec3};
+use legato_math::{Vec3, add, scale};
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Spring {
@@ -27,11 +27,18 @@ impl Spring {
             // Never `cosh` and `sinh`: a stiff bone damped hard overflows them where its swing has long faded.
             let split = (-apart).sqrt();
             let (slow, fast) = ((-(decay - split) * time).exp(), (-(decay + split) * time).exp());
-            (0.5 * (slow + fast), if split * time > 1e-4 { 0.5 * (slow - fast) / split } else { time * (-decay * time).exp() })
+            (
+                0.5 * (slow + fast),
+                if split * time > 1e-4 { 0.5 * (slow - fast) / split } else { time * (-decay * time).exp() },
+            )
         };
         let kept = even + decay * odd;
         // One less nearly one keeps no digits, and a bone of no stiffness divides by nothing.
-        let pushed = if omega * time > 1e-4 { (1.0 - kept) / square } else { 0.5 * time * time * (1.0 - 2.0 / 3.0 * decay * time) };
+        let pushed = if omega * time > 1e-4 {
+            (1.0 - kept) / square
+        } else {
+            0.5 * time * time * (1.0 - 2.0 / 3.0 * decay * time)
+        };
         Spring { kept, carried: odd, slowed: even - decay * odd, back: square * odd, pushed }
     }
 

@@ -5,7 +5,7 @@
 //! capsules it is pushed out of.
 
 use crate::{cloth::Gravity, collision::Capsule};
-use legato_math::{add, dot, norm, on_segment, scale, sub, symmetric_eigen, unit, Mat3, Vec3};
+use legato_math::{Mat3, Vec3, add, dot, norm, on_segment, scale, sub, symmetric_eigen, unit};
 
 /// One vertex at rest: the palette slot holding half or more of its weight, where one does, and whether it weighs any
 /// bone of the chain.
@@ -39,7 +39,8 @@ pub fn cone(rows: usize, length: f64, width: Option<f64>) -> f64 {
 /// Infer a chain from one unique slot per joint. Empty, mismatched, nonfinite or degenerate inputs
 /// return `None`. Without a measured tip, the last segment repeats the previous length if available.
 pub fn fit(joints: &[Vec3], slots: &[usize], seen: &[Seen], gravity: impl Into<Gravity>) -> Option<Fitted> {
-    if joints.is_empty() || joints.len() != slots.len()
+    if joints.is_empty()
+        || joints.len() != slots.len()
         || joints.iter().chain(seen.iter().map(|v| &v.at)).any(|p| !norm(*p).is_finite())
         || joints.windows(2).any(|p| norm(sub(p[1], p[0])) <= 1e-6)
     {
@@ -53,7 +54,11 @@ pub fn fit(joints: &[Vec3], slots: &[usize], seen: &[Seen], gravity: impl Into<G
     let down = unit(acceleration).unwrap_or(down);
     let last = joints.len() - 1;
     let way = last.checked_sub(1).and_then(|p| unit(sub(joints[last], joints[p]))).unwrap_or(down);
-    let reach = seen.iter().filter(|v| v.dominant == Some(slots[last])).map(|v| dot(sub(v.at, joints[last]), way)).fold(0.0f64, f64::max);
+    let reach = seen
+        .iter()
+        .filter(|v| v.dominant == Some(slots[last]))
+        .map(|v| dot(sub(v.at, joints[last]), way))
+        .fold(0.0f64, f64::max);
     let before = last.checked_sub(1).map_or(0.0, |p| norm(sub(joints[last], joints[p])));
     let tip = add(*joints.get(last)?, scale(way, if reach > 0.0 { reach } else { before }));
     if !norm(tip).is_finite() || norm(sub(tip, joints[last])) <= 1e-6 {
@@ -80,7 +85,9 @@ pub fn fit(joints: &[Vec3], slots: &[usize], seen: &[Seen], gravity: impl Into<G
     }
     let mut capsules = Vec::new();
     for (slot, points) in by_slot {
-        let near = |p: &Vec3| joints.iter().zip(&tips).map(|(j, t)| norm(sub(*p, on_segment(*j, *t, *p)))).fold(f64::INFINITY, f64::min);
+        let near = |p: &Vec3| {
+            joints.iter().zip(&tips).map(|(j, t)| norm(sub(*p, on_segment(*j, *t, *p)))).fold(f64::INFINITY, f64::min)
+        };
         if points.len() < FEWEST || !points.iter().any(|p| near(p) <= length) {
             continue;
         }
@@ -110,7 +117,8 @@ fn axis(points: &[Vec3]) -> Option<(Vec3, Vec3, f64)> {
         return None;
     }
     let uneven = |axis: Vec3| {
-        let off: Vec<f64> = points.iter().map(|p| norm(sub(sub(*p, mean), scale(axis, dot(sub(*p, mean), axis))))).collect();
+        let off: Vec<f64> =
+            points.iter().map(|p| norm(sub(sub(*p, mean), scale(axis, dot(sub(*p, mean), axis))))).collect();
         let middle = off.iter().sum::<f64>() / n;
         off.iter().map(|d| (d - middle) * (d - middle)).sum::<f64>()
     };

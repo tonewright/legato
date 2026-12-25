@@ -4,12 +4,12 @@
 //! A smooth field distributes the contact corrections of articulated colliders across cloth points.
 //! Segment tests run in groups of four. The number of groups and joints is independent of SIMD width.
 
-use super::ring::Hoop;
 use super::Bone;
-use crate::slot::enabled;
+use super::ring::Hoop;
 use crate::collision::{Collider, DrapeError};
-use legato_math::{add, cross, dot, mat_mul, mat_vec, norm, scale, sub, unit, Affine, Mat3, Vec3};
+use crate::slot::enabled;
 use legato_math::lanes::Four;
+use legato_math::{Affine, Mat3, Vec3, add, cross, dot, mat_mul, mat_vec, norm, scale, sub, unit};
 
 // The push-outs are solved one after another over the whole cloth, each spread to every bone at once, a round going half
 // the way to what each asks. Whole ones chase each other round a high kick, where a leg moving by a hair threw a hem by
@@ -143,7 +143,9 @@ fn eased(share: f64) -> f64 {
 impl Collider {
     fn links(&self, out: &mut Vec<Link>) -> bool {
         let n = self.slots.len();
-        if n == 0 || self.at.len() != n + 1 || self.radii.len() != 2 * n + 1
+        if n == 0
+            || self.at.len() != n + 1
+            || self.radii.len() != 2 * n + 1
             || self.radii.iter().any(|&r| !r.is_finite() || r <= 0.0)
         {
             return false;
@@ -169,7 +171,16 @@ impl Link {
         let [a, b, c] = self.radii;
         let radius = if at < 1.0 { a + (b - a) * at } else { b + (c - b) * (at - 1.0) };
         let (off, along) = (norm(out), 1.0 - (-t).max(t - 1.0).max(0.0) / ENDS);
-        Some((Side { out: unit(out)?, high: radius.min(SNUG * off), radius, along: along.max(0.0), close: (radius / off).min(1.0).powi(2) }, t))
+        Some((
+            Side {
+                out: unit(out)?,
+                high: radius.min(SNUG * off),
+                radius,
+                along: along.max(0.0),
+                close: (radius / off).min(1.0).powi(2),
+            },
+            t,
+        ))
     }
 }
 
@@ -241,7 +252,10 @@ impl Round {
 
 impl Laid {
     pub(super) fn over(
-        all: &[Bone], colliders: &[Collider], roots: &[usize], hoops: &[Hoop],
+        all: &[Bone],
+        colliders: &[Collider],
+        roots: &[usize],
+        hoops: &[Hoop],
     ) -> Result<Laid, DrapeError> {
         let mut selected = vec![false; all.len()];
         for &root in roots {
@@ -283,14 +297,20 @@ impl Laid {
         let mut held: Vec<Vec<(usize, bool)>> = (0..n).map(|k| vec![(k, false)]).collect();
         let above = |k: usize| parent[k].map_or((k, true), |p| (p, false));
         held.extend(sides.iter().map(|&(a, b)| vec![(a, false), (b, false), above(a), above(b)]));
-        held.extend(sides.iter().filter(|(a, _)| !parent.contains(&Some(*a))).map(|&(a, b)| vec![(a, false), (b, false)]));
-        held.extend((0..n).filter(|&k| !sides.iter().any(|s| s.0 == k || s.1 == k)).map(|k| vec![(k, false), above(k)]));
+        held.extend(
+            sides.iter().filter(|(a, _)| !parent.contains(&Some(*a))).map(|&(a, b)| vec![(a, false), (b, false)]),
+        );
+        held.extend(
+            (0..n).filter(|&k| !sides.iter().any(|s| s.0 == k || s.1 == k)).map(|k| vec![(k, false), above(k)]),
+        );
         let lanes = n.div_ceil(4);
         let mut walls: Vec<Wall> = Vec::new();
         let mut gives: Vec<Four> = Vec::new();
-        walls.try_reserve_exact(held.len().checked_mul(rounds.len()).ok_or(DrapeError::TooLarge)?)
+        walls
+            .try_reserve_exact(held.len().checked_mul(rounds.len()).ok_or(DrapeError::TooLarge)?)
             .map_err(|_| DrapeError::TooLarge)?;
-        gives.try_reserve_exact(held.len().checked_mul(lanes).ok_or(DrapeError::TooLarge)?)
+        gives
+            .try_reserve_exact(held.len().checked_mul(lanes).ok_or(DrapeError::TooLarge)?)
             .map_err(|_| DrapeError::TooLarge)?;
         let (mut points, mut meets) = (Vec::with_capacity(held.len()), Vec::new());
         let mut surfaces: Vec<Option<(Side, f64)>> = Vec::with_capacity(links.len());
@@ -300,9 +320,18 @@ impl Laid {
             let moves = |i: usize| of.iter().filter(|q| !q.1).map(|q| share * soft[i * n + q.0]).sum::<f64>();
             let place = |&(k, joint): &(usize, bool)| if joint { all[bones[k]].joint } else { all[bones[k]].tip };
             let rest = scale(of.iter().map(place).fold([0.0; 3], add), share);
-            gives.extend((0..lanes).map(|l| Four::of(std::array::from_fn(|i| if l * 4 + i < n { moves(l * 4 + i) as f32 } else { 0.0 }))));
+            gives.extend(
+                (0..lanes).map(|l| {
+                    Four::of(std::array::from_fn(|i| if l * 4 + i < n { moves(l * 4 + i) as f32 } else { 0.0 }))
+                }),
+            );
             let own = of.iter().filter(|q| !q.1).map(|q| share * moves(q.0)).sum();
-            points.push(Point { of: std::array::from_fn(|i| of.get(i).copied().unwrap_or_default()), count: of.len(), rest, own });
+            points.push(Point {
+                of: std::array::from_fn(|i| of.get(i).copied().unwrap_or_default()),
+                count: of.len(),
+                rest,
+                own,
+            });
             surfaces.clear();
             surfaces.extend(links.iter().map(|link| link.side(rest)));
             joints.fill(0);
@@ -317,7 +346,10 @@ impl Laid {
                     let close = 1.0 - (t - 1.0).abs() / JOINT_REACH;
                     if close > 0.0 {
                         let contact = Contact::Joint {
-                            upper: upper.out, lower: lower.out, high: upper.high, share: (2.0 * close).min(1.0),
+                            upper: upper.out,
+                            lower: lower.out,
+                            high: upper.high,
+                            share: (2.0 * close).min(1.0),
                         };
                         meets.push(Meets { point: at, link, contact });
                         joints[link / 4] |= 1 << (link % 4);
@@ -325,9 +357,11 @@ impl Laid {
                 }
             }
             for (batch, group) in links.chunks(4).enumerate() {
-                let side = |none: f64, of: &dyn Fn(Side) -> f64| four(group, none, |i, _| {
-                    surfaces[batch * 4 + i].filter(|(s, _)| s.along > 0.0).map_or(none, |(s, _)| of(s))
-                });
+                let side = |none: f64, of: &dyn Fn(Side) -> f64| {
+                    four(group, none, |i, _| {
+                        surfaces[batch * 4 + i].filter(|(s, _)| s.along > 0.0).map_or(none, |(s, _)| of(s))
+                    })
+                };
                 walls.push(Wall {
                     out: std::array::from_fn(|c| side(0.0, &|s| s.out[c])),
                     high: side(f64::MIN, &|s| s.high),
@@ -344,7 +378,9 @@ impl Laid {
     }
 
     pub(super) fn slots<'a>(&'a self, mask: Option<&'a [u64]>) -> impl Iterator<Item = usize> + 'a {
-        self.chains.iter().enumerate()
+        self.chains
+            .iter()
+            .enumerate()
             .filter(move |(i, _)| enabled(mask, *i))
             .flat_map(move |(_, chain)| &self.links[chain.links.clone()])
             .map(|link| link.slot)
@@ -386,7 +422,14 @@ impl Laid {
         Some(())
     }
 
-    pub(super) fn lay(&self, mask: Option<&[u64]>, skin: &dyn Fn(usize) -> Affine, joints: &[Vec3], tips: &mut [Vec3], room: &mut Room) {
+    pub(super) fn lay(
+        &self,
+        mask: Option<&[u64]>,
+        skin: &dyn Fn(usize) -> Affine,
+        joints: &[Vec3],
+        tips: &mut [Vec3],
+        room: &mut Room,
+    ) {
         let Room { moved, pushed: held, bases, poses, undone, masks } = room;
         poses.resize(self.links.len(), None);
         for (i, chain) in self.chains.iter().enumerate() {

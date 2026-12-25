@@ -11,6 +11,26 @@ from pathlib import Path
 import re
 
 
+def header_pairs(source):
+    return re.findall(
+        r'\(\s*"([^"]+\.hlsli)"\s*,\s*include_str!\(\s*"\.\./shaders/([^"]+)"\s*\)\s*,?\s*\)',
+        source,
+    )
+
+
+def comparable(text):
+    """Ignore rustfmt wrapping and trailing commas in named fields and method arguments."""
+    lines = []
+    for line in text.splitlines():
+        # Keep tuple syntax intact. A one-element tuple needs its comma.
+        line = re.sub(r",\s*}", "}", line)
+        if "fn " in line:
+            args, arrow, result = line.partition(" -> ")
+            line = re.sub(r",\s*\)$", ")", args) + arrow + result
+        lines.append(re.sub(r"\s*([{}(),])\s*", r"\1", line))
+    return lines
+
+
 def compact(s):
     return " ".join(s.split())
 
@@ -50,7 +70,7 @@ def declarations(source):
                 i += 1
                 decl += " " + lines[i].strip()
         elif decl.startswith("pub const HEADERS:"):
-            yield from re.findall(r'\("([^"]+\.hlsli)", include_str!', source)
+            yield from (name for name, _ in header_pairs(source))
             decl = decl.split(" = ")[0]
         prefix = owner + "  " if owner and line.startswith(" ") else ""
         yield prefix + compact(decl.removesuffix(" {"))

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 stringwright
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::{inverse, mat_mul, mat_vec, scale, sub, add, to_matrix, Mat3, Quat, Vec3, IDENTITY3};
+use crate::{IDENTITY3, Mat3, Quat, Vec3, add, inverse, mat_mul, mat_vec, scale, sub, to_matrix};
 
 /// `x ↦ m·x + t`: what one bone's palette entry does to a vertex in the bind pose.
 #[derive(Clone, Copy, Debug, PartialEq)]

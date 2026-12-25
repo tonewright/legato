@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 stringwright
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::{column, Mat3, Vec3, IDENTITY3};
+use crate::{IDENTITY3, Mat3, Vec3, column};
 
 /// The largest eigenvalue of the symmetric matrix `a`, in closed form (Smith 1961): within a ten-millionth of the
 /// matrix's size, where [`symmetric_eigen`] turns the matrix until it is diagonal.
@@ -14,7 +14,8 @@ pub fn largest_eigenvalue(a: &Mat3) -> f64 {
         return middle;
     }
     let [x, y, z] = on;
-    let det = x * (y * z - a[1][2] * a[1][2]) - a[0][1] * (a[0][1] * z - a[1][2] * a[0][2]) + a[0][2] * (a[0][1] * a[1][2] - y * a[0][2]);
+    let det = x * (y * z - a[1][2] * a[1][2]) - a[0][1] * (a[0][1] * z - a[1][2] * a[0][2])
+        + a[0][2] * (a[0][1] * a[1][2] - y * a[0][2]);
     let turn = (det / (2.0 * spread * spread * spread)).clamp(-1.0, 1.0).acos() / 3.0;
     middle + 2.0 * spread * turn.cos()
 }

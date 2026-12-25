@@ -9,7 +9,13 @@ fn strand(bones: &mut Vec<Hung>, at: [f64; 2], rows: usize, ring: Ring) {
     let step = 30.0 / rows as f64;
     for k in 0..rows {
         let joint = [at[0], at[1], 60.0 - k as f64 * step];
-        let swing = Swing { stiff: 1.0, damp: 1.0, cone: 1.0, tip: (k + 1 == rows).then_some([at[0], at[1], 30.0]), ring: (k == 0).then_some(ring) };
+        let swing = Swing {
+            stiff: 1.0,
+            damp: 1.0,
+            cone: 1.0,
+            tip: (k + 1 == rows).then_some([at[0], at[1], 30.0]),
+            ring: (k == 0).then_some(ring),
+        };
         bones.push(Hung { slot: bones.len() + 10, after: k.checked_sub(1).map(|p| first + p), joint, swing });
     }
 }
@@ -47,7 +53,8 @@ fn two_rings_share_apart_and_a_chain_no_ring_names_shares_with_nothing() {
 
 #[test]
 fn a_row_is_joined_around_in_order_whatever_order_its_chains_were_stated_in_and_not_across_an_opening() {
-    let around = |degrees: &[f64]| degrees.iter().map(|d| [d.to_radians().cos(), d.to_radians().sin(), 0.0]).collect::<Vec<_>>();
+    let around =
+        |degrees: &[f64]| degrees.iter().map(|d| [d.to_radians().cos(), d.to_radians().sin(), 0.0]).collect::<Vec<_>>();
     let joined = |degrees: &[f64]| {
         let mut hoops = hoops(&[(0..degrees.len()).collect()], &around(degrees), [0.0, 0.0, -1.0]);
         hoops.iter_mut().for_each(|h| *h = (h.0.min(h.1), h.0.max(h.1)));

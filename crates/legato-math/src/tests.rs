@@ -14,7 +14,8 @@ fn about_z(angle: f64) -> Mat3 {
 
 #[test]
 fn an_affine_s_inverse_undoes_it_and_one_that_flattens_space_or_is_not_finite_has_none() {
-    let a = Affine { m: mat_mul(&about_z(0.7), &[[2.0, 0.0, 0.0], [0.0, 3.0, 0.0], [0.0, 0.0, 0.5]]), t: [1.0, -4.0, 9.0] };
+    let a =
+        Affine { m: mat_mul(&about_z(0.7), &[[2.0, 0.0, 0.0], [0.0, 3.0, 0.0], [0.0, 0.0, 0.5]]), t: [1.0, -4.0, 9.0] };
     let undone = a.inverse().unwrap().then_after(&a);
     assert!(near(&undone.m, &IDENTITY3) && undone.t.iter().all(|v| v.abs() < 1e-9));
     assert!(Affine { m: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 0.0]], t: [0.0; 3] }.inverse().is_none());
@@ -36,9 +37,14 @@ fn a_symmetric_matrix_s_eigenvalues_come_largest_first_each_with_its_unit_eigenv
 fn the_largest_eigenvalue_in_closed_form_is_the_solver_s_first_where_two_are_equal_and_where_all_are() {
     let turned = |scale: [f64; 3]| {
         let turn = mat_mul(&about_z(0.7), &transpose(&[[1.0, 0.0, 0.0], [0.0, 0.6, -0.8], [0.0, 0.8, 0.6]]));
-        mat_mul(&mat_mul(&turn, &std::array::from_fn(|r| std::array::from_fn(|c| if r == c { scale[r] } else { 0.0 }))), &transpose(&turn))
+        mat_mul(
+            &mat_mul(&turn, &std::array::from_fn(|r| std::array::from_fn(|c| if r == c { scale[r] } else { 0.0 }))),
+            &transpose(&turn),
+        )
     };
-    for scale in [[3.0, 1.0, 0.2], [2.0, 2.0, 1e-3], [2.0, 1e-3, 1e-3], [1.5, 1.5, 1.5], [0.0, 0.0, 0.0], [-1.0, -2.0, -3.0]] {
+    for scale in
+        [[3.0, 1.0, 0.2], [2.0, 2.0, 1e-3], [2.0, 1e-3, 1e-3], [1.5, 1.5, 1.5], [0.0, 0.0, 0.0], [-1.0, -2.0, -3.0]]
+    {
         let m = turned(scale);
         assert!((largest_eigenvalue(&m) - symmetric_eigen(&m).0[0]).abs() < 1e-7, "{scale:?}");
     }

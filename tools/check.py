@@ -8,7 +8,7 @@ import re
 import tomllib
 from difflib import unified_diff
 
-from api_surface import snapshot
+from api_surface import comparable, header_pairs, snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -28,8 +28,12 @@ def check_packages():
     require(root["workspace"]["members"] == ["crates/legato-math"], "unexpected workspace member")
     for package, name in [(root, "legato"), (math, "legato-math")]:
         require(package["package"]["name"] == name, f"expected {name}")
+        require(package["package"]["license"] == {"workspace": True}, f"{name} must inherit the license")
         require(package["package"]["publish"] is False, f"{name} must remain private")
         require(not any(k in package for k in ("dev-dependencies", "build-dependencies", "target")), "review added dependencies")
+    require(root["workspace"]["package"]["license"] == "GPL-3.0-or-later", "unexpected workspace license")
+    require((ROOT / "LICENSE").read_bytes() == (ROOT / "crates/legato-math/LICENSE").read_bytes(),
+            "workspace and math licenses differ")
     require(not math.get("dependencies"), "math must stand alone")
     require(set(root["dependencies"]) == {"legato-math"}, "unexpected root dependency")
     require(root["dependencies"]["legato-math"]["path"] == "crates/legato-math", "math must be local")
@@ -46,7 +50,7 @@ def check_packages():
 def check_headers():
     files = {path.name: path.read_text(encoding="utf-8") for path in (ROOT / "shaders").glob("*.hlsli")}
     exports = (ROOT / "src/gpu.rs").read_text(encoding="utf-8")
-    pairs = re.findall(r'\("([^"]+)", include_str!\("\.\./shaders/([^"]+)"\)\)', exports)
+    pairs = header_pairs(exports)
     require(files and sorted(pairs) == sorted((name, name) for name in files), "incomplete header exports")
     for name, text in files.items():
         require("register(" not in text, f"host binding in {name}")
@@ -58,7 +62,7 @@ def check_api():
     contract = ROOT / "docs/api-0.2.0.txt"
     expected = contract.read_text(encoding="utf-8")
     actual = snapshot(ROOT)
-    if actual != expected:
+    if comparable(actual) != comparable(expected):
         delta = unified_diff(expected.splitlines(), actual.splitlines(), fromfile=contract.name, tofile="workspace", lineterm="")
         raise SystemExit("Frozen API differs. Review API.md before changing the contract.\n" + "\n".join(delta))
 
