@@ -58,7 +58,7 @@ fn the_shared_clock_distinguishes_a_wrap_from_a_rewind_or_a_full_cycle() {
 fn clock_conversion_is_checked_and_subtraction_precedes_float_conversion() {
     use std::time::Duration;
     // Do not round to nanoseconds before rounding to microseconds.
-    for (us, expected) in [(0.4996, 0), (0.5, 1), (1.4996, 1), (16_666.4996, 16_666), (16_666.5001, 16_667)] {
+    for (us, expected) in [(0.4996, 0), (0.5, 1), (1.4996, 1), (16_666.499_6, 16_666), (16_666.500_1, 16_667)] {
         assert_eq!(Timestamp::from_seconds(us * 1e-6), Some(Timestamp::from_micros(expected)));
     }
     assert_eq!(Timestamp::from_seconds(u64::MAX as f64 / 1e6), None);

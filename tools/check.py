@@ -41,6 +41,12 @@ def check_packages():
     require(root["dependencies"]["legato-math"]["version"] == version, "math version mismatch")
     for document in ("API.md", "docs/api-0.2.0.txt"):
         require(document in root["package"]["include"] and (ROOT / document).is_file(), f"missing {document}")
+    lab = ROOT / "tools/lab"
+    tools = manifest(lab / "Cargo.toml")
+    require(tools["dependencies"] == {"legato": {"path": "../.."}}, "unexpected lab dependency")
+    lab_locked = manifest(lab / "Cargo.lock")["package"]
+    require(sorted(p["name"] for p in lab_locked) == ["legato", "legato-lab", "legato-math"]
+            and all("source" not in p for p in lab_locked), "unexpected lab dependency graph")
     locked = manifest(ROOT / "Cargo.lock")["package"]
     require(sorted(p["name"] for p in locked) == ["legato", "legato-math"], "unexpected locked dependency")
     require(all(p["version"] == version for p in locked), "lockfile version mismatch")
