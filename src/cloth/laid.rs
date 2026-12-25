@@ -5,9 +5,10 @@
 //! Segment tests run in groups of four. The number of groups and joints is independent of SIMD width.
 
 use super::ring::Hoop;
-use super::{Bone, Collider, DrapeError};
-use crate::linear::{add, cross, dot, mat_mul, mat_vec, norm, scale, sub, unit, Affine, Mat3, Vec3};
-use crate::linear::lanes::Four;
+use super::Bone;
+use crate::collision::{Collider, DrapeError};
+use legato_math::{add, cross, dot, mat_mul, mat_vec, norm, scale, sub, unit, Affine, Mat3, Vec3};
+use legato_math::lanes::Four;
 
 // The push-outs are solved one after another over the whole cloth, each spread to every bone at once, a round going half
 // the way to what each asks. Whole ones chase each other round a high kick, where a leg moving by a hair threw a hem by
@@ -58,7 +59,6 @@ pub(super) struct Room {
 #[derive(Clone, Debug)]
 struct Chain {
     links: std::ops::Range<usize>,
-    hangs: Vec<(usize, f64)>,
 }
 
 #[derive(Clone, Debug)]
@@ -240,7 +240,7 @@ impl Round {
 
 impl Laid {
     pub(super) fn over(
-        all: &[Bone], colliders: &[Collider], roots: &[usize], hoops: &[Hoop], guard_anchor: bool,
+        all: &[Bone], colliders: &[Collider], roots: &[usize], hoops: &[Hoop],
     ) -> Result<Laid, DrapeError> {
         let mut selected = vec![false; all.len()];
         for &root in roots {
@@ -258,9 +258,7 @@ impl Laid {
             if !collider.links(&mut links) {
                 return Err(DrapeError::InvalidCollider(index));
             }
-            let hangs = bones.iter().filter(|&&k| guard_anchor && all[k].root == k)
-                .map(|&k| (k, norm(sub(collider.at[0], all[k].joint)))).collect();
-            chains.push(Chain { links: start..links.len(), hangs });
+            chains.push(Chain { links: start..links.len() });
         }
         let rounds: Vec<_> = links.chunks(4).map(Round::of).collect();
         let square = n.checked_mul(n).ok_or(DrapeError::TooLarge)?;
@@ -359,21 +357,12 @@ impl Laid {
         }
     }
 
-    // Legacy leg inputs can retain stale transforms when an entire limb disappears. Only that adapter
-    // supplies anchor distances. General colliders may move independently of the cloth roots.
-    fn pose_chain(&self, chain: &Chain, skin: &dyn Fn(usize) -> Affine, joints: &[Vec3], out: &mut [Option<Turned>]) -> Option<()> {
+    fn pose_chain(&self, chain: &Chain, skin: &dyn Fn(usize) -> Affine, out: &mut [Option<Turned>]) -> Option<()> {
         let start = chain.links.start;
         let first = &self.links[start];
         let anchor = skin(first.slot);
         let [a, b, c] = anchor.m;
         let size = dot(cross(a, b), c).abs().cbrt();
-        let base = anchor.apply(first.limb.0);
-        let here = |&&(joint, far): &&(usize, f64)| {
-            (norm(sub(base, joints[joint])) - size * far).abs() <= size * (first.radii[0] + 0.5 * far)
-        };
-        if 2 * chain.hangs.iter().filter(here).count() < chain.hangs.len() {
-            return None;
-        }
         let mut current = anchor;
         for i in chain.links.clone() {
             let back = current.inverse()?;
@@ -397,7 +386,7 @@ impl Laid {
         let Room { moved, pushed: held, bases, poses, undone, masks } = room;
         poses.resize(self.links.len(), None);
         for chain in &self.chains {
-            if self.pose_chain(chain, skin, joints, poses).is_none() {
+            if self.pose_chain(chain, skin, poses).is_none() {
                 poses[chain.links.clone()].fill(None);
             }
         }

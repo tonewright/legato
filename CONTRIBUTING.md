@@ -16,4 +16,4 @@ cargo doc --locked --offline --workspace --no-deps
 
 The source check inspects dependency boundaries and shader includes. The Rust suite exercises the solvers and packed layouts. A GPU consumer must also compile its adapters and compare the resulting poses to the CPU cases.
 
-Describe any interface or unit changes in [DECISIONS.md](DECISIONS.md), update the examples, and record compatibility changes in [CHANGELOG.md](CHANGELOG.md). Contributions retain their attribution and use the repository's GPL-3.0-or-later license.
+Keep [API.md](API.md) and its [public tests](tests/api.rs) in sync with exported behavior. Describe interface or unit changes in [DECISIONS.md](DECISIONS.md), update the examples, and record compatibility changes in [CHANGELOG.md](CHANGELOG.md). Contributions retain their attribution and use the repository's GPL-3.0-or-later license.

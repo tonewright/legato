@@ -30,14 +30,18 @@ def check_packages():
     require(not math.get("dependencies"), "math must stand alone")
     require(set(root["dependencies"]) == {"legato-math"}, "unexpected root dependency")
     require(root["dependencies"]["legato-math"]["path"] == "crates/legato-math", "math must be local")
+    version = root["workspace"]["package"]["version"]
+    require(root["dependencies"]["legato-math"]["version"] == version, "math version mismatch")
+    require("API.md" in root["package"]["include"] and (ROOT / "API.md").is_file(), "missing API guide")
     locked = manifest(ROOT / "Cargo.lock")["package"]
     require(sorted(p["name"] for p in locked) == ["legato", "legato-math"], "unexpected locked dependency")
+    require(all(p["version"] == version for p in locked), "lockfile version mismatch")
     require(all("source" not in p for p in locked), "external dependency")
 
 
 def check_headers():
     files = {path.name: path.read_text(encoding="utf-8") for path in (ROOT / "shaders").glob("*.hlsli")}
-    exports = (ROOT / "src/shaders.rs").read_text(encoding="utf-8")
+    exports = (ROOT / "src/gpu.rs").read_text(encoding="utf-8")
     pairs = re.findall(r'\("([^"]+)", include_str!\("\.\./shaders/([^"]+)"\)\)', exports)
     require(files and sorted(pairs) == sorted((name, name) for name in files), "incomplete header exports")
     for name, text in files.items():

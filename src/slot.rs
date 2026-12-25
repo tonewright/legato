@@ -3,26 +3,43 @@
 
 //! A palette's slot as the drivers read and write it: a bone as packed rows, or as the math holds it.
 
-use crate::linear::Affine;
+use legato_math::Affine;
 
-/// Availability of animated slots. In a sparse palette, bit zero of the first word represents slot
-/// zero. A missing word marks all its slots unavailable.
+/// Borrowed animated transforms for one step. No references survive the call.
 #[derive(Clone, Copy, Debug)]
-pub enum Held<'a> {
-    /// Every slot holds one.
-    Every,
-    /// Those whose bit is set.
-    Bits(&'a [u64]),
+pub struct Pose<'a, T: Slot> {
+    pub(crate) palette: &'a [T],
+    pub(crate) rows: Option<&'a [T]>,
+    pub(crate) mask: Option<&'a [u64]>,
+    pub(crate) travel: [f64; 3],
 }
 
-impl Held<'_> {
-    /// Whether a pose is available for this slot.
-    #[inline]
-    pub fn has(self, slot: usize) -> bool {
-        match self {
-            Held::Every => true,
-            Held::Bits(bits) => bits.get(slot / 64).is_some_and(|w| w >> (slot % 64) & 1 != 0),
-        }
+impl<'a, T: Slot> Pose<'a, T> {
+    /// Start with all slots present and no additional root displacement.
+    pub fn new(palette: &'a [T]) -> Self {
+        Self { palette, rows: None, mask: None, travel: [0.0; 3] }
+    }
+
+    /// Supply compact bone transforms in definition order. Collision slots still use the palette.
+    pub fn with_rows(mut self, rows: &'a [T]) -> Self {
+        self.rows = Some(rows);
+        self
+    }
+
+    /// Spring availability, least significant bit first. Missing words mean absent slots.
+    pub fn with_mask(mut self, bits: &'a [u64]) -> Self {
+        self.mask = Some(bits);
+        self
+    }
+
+    /// Spring root displacement since the previous frame, only when absent from the pose.
+    pub fn with_travel(mut self, travel: [f64; 3]) -> Self {
+        self.travel = travel;
+        self
+    }
+
+    pub(crate) fn has(&self, slot: usize) -> bool {
+        self.mask.is_none_or(|bits| bits.get(slot / 64).is_some_and(|w| w >> (slot % 64) & 1 != 0))
     }
 }
 
@@ -30,11 +47,6 @@ impl Held<'_> {
 pub trait Slot: Copy {
     /// The bone it holds.
     fn affine(&self) -> Affine;
-    /// Its three rows, as packed floats.
-    #[inline]
-    fn rows(&self) -> [[f32; 4]; 3] {
-        self.affine().rows()
-    }
     /// The slot holding `to`.
     fn of(to: Affine) -> Self;
 }
@@ -45,12 +57,6 @@ impl Slot for [f32; 12] {
     fn affine(&self) -> Affine {
         let r = self;
         Affine::from_rows(&[[r[0], r[1], r[2], r[3]], [r[4], r[5], r[6], r[7]], [r[8], r[9], r[10], r[11]]])
-    }
-
-    #[inline]
-    fn rows(&self) -> [[f32; 4]; 3] {
-        let r = self;
-        [[r[0], r[1], r[2], r[3]], [r[4], r[5], r[6], r[7]], [r[8], r[9], r[10], r[11]]]
     }
 
     #[inline]

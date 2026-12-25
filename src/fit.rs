@@ -4,8 +4,8 @@
 //! A chain's cloth inferred from its joints at rest and the mesh's vertices: where it ends, how it swings, and the
 //! capsules it is pushed out of.
 
-use super::{Capsule, Gravity};
-use crate::linear::{add, dot, norm, on_segment, scale, sub, symmetric_eigen, unit, Mat3, Vec3};
+use crate::{cloth::Gravity, collision::Capsule};
+use legato_math::{add, dot, norm, on_segment, scale, sub, symmetric_eigen, unit, Mat3, Vec3};
 
 /// One vertex at rest: the palette slot holding half or more of its weight, where one does, and whether it weighs any
 /// bone of the chain.

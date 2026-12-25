@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::{cone, fit, Seen};
-use crate::linear::{norm, sub, Vec3};
+use legato_math::{norm, sub, Vec3};
 
 const GRAVITY: Vec3 = [0.0, 0.0, -980.0];
 

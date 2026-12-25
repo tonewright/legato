@@ -4,7 +4,7 @@
 use std::f64::consts::TAU;
 
 use super::Spring;
-use crate::linear::{norm, sub, Vec3};
+use legato_math::{norm, sub, Vec3};
 
 const START: (Vec3, Vec3) = ([2.0, 0.0, -1.0], [0.0, 30.0, 5.0]);
 const PUSH: Vec3 = [0.0, 0.0, -980.0];

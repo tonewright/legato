@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use super::Hung;
-use crate::linear::{add, cross, dot, norm, scale, sub, unit, Vec3};
+use legato_math::{add, cross, dot, norm, scale, sub, unit, Vec3};
 
 struct Chain {
     rows: Vec<(usize, f64)>,

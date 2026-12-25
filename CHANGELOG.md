@@ -1,12 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — Unreleased
 
-- **GPU migration required** — The cloth table header grew from 15 to 18 words. Repack tables and recompile the matching headers together. See [GPU integration](docs/GPU.md).
-- Added `Timestamp`, shared by both CPU solvers. Existing wrapping and floating-point clock APIs remain available.
-- Added CPU constructors for larger sets, reusable spring pose storage and checked GPU packing. Oversized slots no longer truncate.
-- Generalized draping to articulated colliders with configurable segment counts and checked contact preparation. Existing leg inputs use the same solver.
-- Made the fallback direction configurable through `Gravity::with_down`. Fitting now rejects malformed input before indexing the joint list.
+- **Breaking Rust API**. Both solvers use configuration structs, `create_state`, `step`, `evaluate` and optional `prepare_gpu`. The [migration guide](API.md#migrating-from-01) lists removed entry points.
+- Use `Timestamp`, `Pose`, `Frame` and `Step` across both solvers. Reject mismatched definitions and incomplete frame inputs before mutation.
+- Use native indices for CPU simulation and check slot widths, capacity, reset interval and numeric packing during GPU preparation.
+- **GPU migration required**. The cloth header grew from 15 to 18 words. Repack tables and recompile the matching headers together. See [GPU integration](docs/GPU.md).
+- Move fitting and collision geometry into separate modules. Use variable-length articulated colliders and configurable fallback directions. The host decides whether a whole collider has detached from its intended anchor.
+- Add four spring presets, explicit Classic and Directional responses, opt-in isolation and displacement measurements.
 
 ## Initial extraction
 

@@ -1,12 +1,12 @@
 # GPU contract
 
-The [shader sources](../shaders) are embedded in `legato::shaders::HEADERS` as include names and UTF-8 text. Supply them to the host compiler. Compile each solver in a separate translation unit. Both include the shared transform functions and their own table constants.
+The [shader sources](../shaders) are embedded in `legato::gpu::HEADERS` as include names and UTF-8 text. Supply them to the host compiler. Compile each solver in a separate translation unit. Both include the shared transform functions and their own table constants.
 
 ## Tables and storage
 
-Use `Soft::try_table()` or `Cloth::try_table()` from the revision that supplies the headers. Both report a [`GpuError`](../src/lib.rs) for an unsupported dispatch.
+Use `Soft::prepare_gpu()` or `Cloth::prepare_gpu()` from the revision that supplies the headers. Both report a [`GpuError`](../src/gpu.rs) for an unsupported dispatch.
 
-**Layout change** — The cloth header now has 18 words. `CLOTH_DOWN` at word 15 holds three f32 values for the normalized fallback direction. Repack cached tables, clear instance history and recompile the matching headers together. [`cloth::table::holds`](../src/cloth/table.rs) checks the header offsets, fallback direction and slot bounds. Spring layout is unchanged.
+**Layout change** — The cloth header now has 18 words. `CLOTH_DOWN` at word 15 holds three f32 values for the normalized fallback direction. Repack cached tables, clear instance history and recompile the matching headers together. [`gpu::cloth::holds`](../src/cloth/table.rs) checks the header offsets, fallback direction and slot bounds. Spring layout is unchanged.
 
 Offsets in the tables are counted in 32-bit words. GPU times are wrapping microseconds. Use a distinct zero-initialized state range per instance, clear it on reassignment and order writes before subsequent reads. Allocate one group per set. Every lane in the group enters the kernel, including lanes with no bone.
 
@@ -17,7 +17,9 @@ Offsets in the tables are counted in 32-bit words. GPU times are wrapping micros
 
 The prototypes at the start of each header define the required callbacks. Cloth callback `row_of(slot, origin)` subtracts the supplied origin from the translation. `cloth_put` receives the final translation with the origin restored. `cloth_clock` writes the three consecutive words beginning at `KEPT_STOOD`.
 
-Use `on_gpu()` to route work before packing. A nonempty spring set fits up to 32 bones. Cloth supports 128 bones, 64 capsules and 64 shared rows. Articulated draping requires CPU evaluation. The compatibility `Cloth::table()` can still return a base table without draping, and returns an empty vector for unsupported sizes or slots. `Soft::table()` is empty for CPU-only sizes.
+Read `Prepared::kernel()` and `threads()` to select the entry point and group size. Upload `words()` once per definition and allocate `state_words()` zeroed words per instance. The layouts are in `gpu::soft` and `gpu::cloth`.
+
+Spring sets require 1–32 bones and a gap that fits in u32 microseconds. Cloth supports 1–128 bones, 64 capsules and 64 shared rows. Slots must be below `u32::MAX`. Articulated draping requires CPU evaluation. On preparation failure, keep the full definition on the CPU or partition independent groups. Packing rejects nonfinite f32 values and nonzero parameters that round to zero. Hosts must check their own per-frame palette conversions.
 
 Validate available palette, table and state storage before dispatch. The host chooses buffer layouts, resource transitions and fences. Supply `Timestamp::wrapping_micros()` to either shader and discard stale history after a clock discontinuity.
 

@@ -14,26 +14,86 @@ macro_rules! layout {
 }
 
 pub mod cloth;
-pub mod shaders;
-pub mod slot;
+pub mod collision;
+pub mod diagnostics;
+pub mod fit;
+pub mod gpu;
+pub mod presets;
+mod slot;
 pub mod soft;
 mod time;
+
+/// Transform types and common vector operations for pose adapters and measurements.
+pub mod math {
+    pub use legato_math::{Affine, IDENTITY3, Mat3, Quat, Vec3, add, dot, norm, scale, sub, unit};
+}
+
+// Exercise the integration guide in the normal doctest suite.
+#[cfg(doctest)]
+#[doc = include_str!("../API.md")]
+mod api_examples {}
+
+pub use slot::{Pose, Slot};
 pub use time::Timestamp;
 
-/// Why a definition cannot be submitted to a compute kernel.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GpuError {
-    /// At least one bone is required.
-    Empty,
-    /// The kernel has fewer lanes than the set has bones.
-    Bones,
-    /// The capsule count exceeds shared memory capacity.
-    Capsules,
-    /// The ring row count exceeds shared memory capacity.
-    Rows,
-    /// The slot cannot be named by a 32-bit palette count.
-    Slot(usize),
-    /// Articulated draping requires CPU evaluation.
-    Drape,
+/// Reset thresholds in seconds and scene units.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Limits {
+    pub gap: f64,
+    pub jump: f64,
 }
-pub use legato_math as linear;
+
+impl Limits {
+    fn valid(self) -> bool {
+        self.gap.is_finite() && self.gap >= 1e-6 && self.jump.is_finite() && self.jump > 0.0
+    }
+}
+
+/// A history sample to apply to matching animated transforms.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Frame {
+    Current,
+    Previous,
+}
+
+/// Outcome of an accepted simulation call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    New,
+    Advanced,
+    Gap,
+    Jump,
+    Unchanged,
+}
+
+/// An input error detected before modifying history or output.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrameError {
+    WrongDefinition,
+    MissingSlot(usize),
+    MissingRows,
+    UnsupportedPose,
+    InvalidTravel,
+}
+
+#[derive(Clone, Debug, Default)]
+struct Identity(std::sync::Arc<()>);
+
+impl Identity {
+    fn check(&self, other: &Self) -> Result<(), FrameError> {
+        if std::sync::Arc::ptr_eq(&self.0, &other.0) { Ok(()) } else { Err(FrameError::WrongDefinition) }
+    }
+}
+
+macro_rules! impl_error {
+    ($($err:ty),+) => {$(
+        impl std::fmt::Display for $err {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                write!(f, "{}: {self:?}", stringify!($err))
+            }
+        }
+        impl std::error::Error for $err {}
+    )+};
+}
+
+impl_error!(FrameError, soft::ConfigError, cloth::ConfigError, collision::DrapeError, gpu::GpuError);

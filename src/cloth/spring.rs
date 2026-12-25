@@ -4,7 +4,7 @@
 //! A damped spring moved over a step as it moves in time: the closed form, so a step's length changes how often its
 //! push is read and nothing else.
 
-use crate::linear::{add, scale, Vec3};
+use legato_math::{add, scale, Vec3};
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Spring {

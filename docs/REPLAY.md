@@ -22,7 +22,7 @@ A walk stays within the range where both responses accept the same transverse in
 
 The [response cases](../src/response.rs) use the [single-bone fixture](../src/soft_tests.rs). Both responses use an 80 mm bone pointing along negative Y, a 0.26 s period, a 0.30 s settling time and a 10° limit. The fixture sets the stretch fraction to the numerical value of the limit in radians, about 0.17453. It uses a 0.1 s reset gap, a 1 m jump threshold and zero extra root travel.
 
-Each input starts from fresh state, runs for one second and holds the last animated pose for the rest of the two-second window. The walk oscillates vertically at 2 Hz. The run combines vertical motion with rotation. The stop translates along X, the landing descends along Z and the half turn rotates about Z. Only the response flag changes between each pair.
+Each input starts from fresh state, runs for one second and holds the last animated pose for the rest of the two-second window. The walk oscillates vertically at 2 Hz. The run combines vertical motion with rotation. The stop translates along X, the landing descends along Z and the half turn rotates about Z. Only the `SpringResponse` value changes between each pair.
 
 For each frame, subtract the animated tip from the simulated tip in the same coordinate system. In the CSV, `classic_mm` and `directional_mm` are the lengths of those vectors. The `_z_mm` columns retain the signed vertical components. The figure uses each input's maximum length and the landing's vertical components from frames 60 through 90 inclusive. Frame 60 is the instant of impact.
 

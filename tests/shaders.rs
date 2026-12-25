@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 stringwright
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use legato::{cloth, shaders::HEADERS, soft};
+use legato::gpu::{HEADERS, cloth, soft};
 
 fn source(name: &str) -> &'static str {
     HEADERS.iter().find(|(file, _)| *file == name).expect("packaged include").1
@@ -9,8 +9,9 @@ fn source(name: &str) -> &'static str {
 
 #[test]
 fn the_shader_tables_match_the_rust_layouts() {
-    for (name, layout) in [("soft_table.hlsli", soft::LAYOUT), ("cloth_table.hlsli", cloth::table::LAYOUT)] {
-        let expected = layout.iter().map(|(field, value)| format!("static const uint {field} = {value}u;")).collect::<Vec<_>>();
+    for (name, layout) in [("soft_table.hlsli", soft::LAYOUT), ("cloth_table.hlsli", cloth::LAYOUT)] {
+        let expected =
+            layout.iter().map(|(field, value)| format!("static const uint {field} = {value}u;")).collect::<Vec<_>>();
         let actual = source(name).lines().filter(|line| line.starts_with("static const uint ")).collect::<Vec<_>>();
         assert_eq!(actual, expected, "{name}");
     }

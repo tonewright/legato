@@ -5,15 +5,17 @@
 //! Advance once per frame and read the resulting pose as often as needed. The solver targets 120 Hz
 //! and takes at most four steps per update.
 
-use crate::linear::{add, between, cross, dot, from_matrix, lerp, mat_mul, mat_vec, norm, on_segment, scale, sub, to_matrix, turning, unit, Affine, Mat3, Vec3, IDENTITY3};
-use crate::slot::Slot;
-use crate::Timestamp;
+use crate::collision::{Capsule, Collider, DrapeError};
+use crate::{Frame, FrameError, Identity, Limits, Pose, Slot, Step, Timestamp};
+use legato_math::{
+    Affine, IDENTITY3, Mat3, Vec3, add, between, cross, dot, from_matrix, lerp, mat_mul, mat_vec, norm, on_segment,
+    scale, sub, to_matrix, turning, unit,
+};
 
-pub mod fit;
 mod laid;
 mod ring;
 mod spring;
-pub mod table;
+pub(crate) mod table;
 
 use laid::Laid;
 use spring::Spring;
@@ -37,90 +39,27 @@ pub struct Ring {
     pub id: u32,
 }
 
-/// A capsule cloth is pushed out of: the segment from `from` to `to` at rest on palette slot `slot`, `radius` around it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Capsule {
-    pub slot: usize,
-    pub from: Vec3,
-    pub to: Vec3,
-    pub radius: f64,
-}
-
-/// A leg cloth hangs around: palette slots `slots`, the thigh and the calf, the hip, the knee and the ankle `at` rest,
-/// and how far cloth stays from the line through them at the hip, half down the thigh, the knee, half down the calf and
-/// the ankle.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Leg {
-    pub slots: [usize; 2],
-    pub at: [Vec3; 3],
-    pub radii: [f64; 5],
-}
-
-/// A connected chain of tapered segments. For N slots, supply N+1 rest joints and
-/// 2N+1 positive radii alternating between joint and segment midpoint, starting at joint zero.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Collider {
-    /// Animated palette slot per segment.
-    pub slots: Vec<usize>,
-    /// Connected rest joints in chain order.
-    pub at: Vec<Vec3>,
-    /// Radius samples along the chain.
-    pub radii: Vec<f64>,
-}
-
-impl From<Leg> for Collider {
-    fn from(leg: Leg) -> Self {
-        Self { slots: leg.slots.to_vec(), at: leg.at.to_vec(), radii: leg.radii.to_vec() }
-    }
-}
-
-/// Why the CPU drape could not be prepared.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DrapeError {
-    /// Supply at least one root and one collider.
-    Empty,
-    /// The selection contains a missing or non-root bone.
-    InvalidRoot(usize),
-    /// A collider has invalid dimensions, a degenerate segment or invalid radius samples.
-    InvalidCollider(usize),
-    /// No selected cloth point lies in the support of a collider.
-    NoContacts,
-    /// The selected field cannot be indexed on this platform.
-    TooLarge,
-}
-
-/// What resets a cloth: more than `gap` seconds between frames, or a chain's root moving more than `jump` in one.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Limits {
-    pub gap: f64,
-    pub jump: f64,
-}
-
-/// The gap where nothing states one, in seconds: three frames at 30 a second.
-pub const GAP: f64 = 0.1;
-
 /// Upper bound in seconds for the configured reset gap on CPU and GPU.
 pub const LONGEST_GAP: f64 = 0.25;
-
-/// Suggested reset distance in metres. Convert it to scene units before constructing [`Limits`].
-pub const JUMP: f64 = 1.0;
-
-/// Gravity's acceleration in a coordinate system whose up is `up` and whose unit is `metres` long, in its units a second
-/// squared.
-pub fn gravity(up: [f32; 3], metres: f32) -> Vec3 {
-    let pull = 9.80665 / f64::from(metres);
-    up.map(|u| -f64::from(u) * pull)
-}
 
 /// Acceleration and a unit direction for geometry without a usable axis.
 /// A plain acceleration vector uses its direction, or negative Z at zero gravity.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Gravity {
-    acceleration: Vec3,
-    down: Vec3,
+    pub(crate) acceleration: Vec3,
+    pub(crate) down: Vec3,
 }
 
 impl Gravity {
+    /// Earth gravity in scene units. Supply the positive length in metres of one scene unit.
+    pub fn earth(up: Vec3, metres_per_unit: f64) -> Option<Self> {
+        if !metres_per_unit.is_finite() || metres_per_unit <= 0.0 {
+            return None;
+        }
+        let down = scale(unit(up)?, -1.0);
+        Self::with_down(scale(down, 9.80665 / metres_per_unit), down)
+    }
+
     /// Choose the fallback independently of acceleration, including in zero gravity.
     pub fn with_down(acceleration: Vec3, down: Vec3) -> Option<Self> {
         if !norm(acceleration).is_finite() {
@@ -147,61 +86,70 @@ pub struct Hung {
 
 /// Why chains cannot swing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Unswung {
-    AfterLater { bone: usize },
-    NoTip { bone: usize },
-    TipInside { bone: usize },
-    Branch { bone: usize },
-    OnCloth { capsule: usize },
+pub enum ConfigError {
+    AfterLater {
+        bone: usize,
+    },
+    NoTip {
+        bone: usize,
+    },
+    TipInside {
+        bone: usize,
+    },
+    Branch {
+        bone: usize,
+    },
+    OnCloth {
+        capsule: usize,
+    },
     /// A cloth bone shares an output slot with a preceding bone.
-    Duplicate { bone: usize },
-    Long,
+    Duplicate {
+        bone: usize,
+    },
+    InvalidLimits,
+    InvalidGravity,
+    InvalidCapsule {
+        capsule: usize,
+    },
+    InvalidSwing {
+        bone: usize,
+    },
 }
 
-impl Unswung {
+impl ConfigError {
     /// The bone it names, by its place among those `Cloth::new` was given.
     pub fn bone(&self) -> Option<usize> {
         match *self {
-            Unswung::AfterLater { bone } | Unswung::NoTip { bone } | Unswung::TipInside { bone } | Unswung::Branch { bone } | Unswung::Duplicate { bone } => Some(bone),
-            Unswung::OnCloth { .. } | Unswung::Long => None,
+            ConfigError::AfterLater { bone }
+            | ConfigError::NoTip { bone }
+            | ConfigError::TipInside { bone }
+            | ConfigError::Branch { bone }
+            | ConfigError::Duplicate { bone }
+            | ConfigError::InvalidSwing { bone } => Some(bone),
+            _ => None,
         }
     }
 }
 
-impl std::fmt::Display for Unswung {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match *self {
-            Unswung::AfterLater { bone } => write!(f, "cloth bone {bone} hangs from a cloth bone after it"),
-            Unswung::NoTip { bone } => write!(f, "cloth bone {bone} ends nowhere: no cloth bone hangs from it, and it states no tip away from its joint"),
-            Unswung::TipInside { bone } => write!(f, "cloth bone {bone} states a tip, and a cloth bone hangs from it"),
-            Unswung::Branch { bone } => write!(f, "two cloth bones hang from cloth bone {bone}"),
-            Unswung::OnCloth { capsule } => write!(f, "capsule {capsule} rides a cloth bone"),
-            Unswung::Duplicate { bone } => write!(f, "cloth bone {bone} writes a slot already in use"),
-            Unswung::Long => write!(f, "it swings more than {BONES} bones"),
-        }
-    }
-}
-
-/// What a frame did to a cloth: swung it, stood it where its drivers put it for being new, after a gap or after a jump,
-/// or left it, being no later than its last.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Advanced {
-    Swung,
-    New,
-    Gap,
-    Jump,
-    Still,
+/// Rest geometry and settings for one cloth definition.
+#[derive(Clone, Debug)]
+pub struct Config<'a> {
+    pub bones: &'a [Hung],
+    pub capsules: Vec<Capsule>,
+    pub gravity: Gravity,
+    pub limits: Limits,
 }
 
 /// Chains of bones that swing, ready to run over a palette its driven bones are already in.
 #[derive(Clone, Debug)]
 pub struct Cloth {
+    id: Identity,
     bones: Vec<Bone>,
     capsules: Vec<Capsule>,
     gravity: Vec3,
     down: Vec3,
-    invalid_gpu_slot: Option<usize>,
-    limits: Limits,
+    gap_us: u32,
+    jump: f64,
     rows: Vec<Vec<usize>>,
     springs: Vec<Spring>,
     laid: Option<Laid>,
@@ -221,26 +169,11 @@ struct Bone {
     cone: (f64, f64),
 }
 
-#[derive(Clone, Copy, Debug)]
-enum Clock {
-    Seconds(f64),
-    Monotonic(Timestamp),
-}
-
-impl Clock {
-    fn since(self, was: Self) -> Option<f64> {
-        match (self, was) {
-            (Self::Seconds(now), Self::Seconds(old)) => (now > old).then_some(now - old),
-            (Self::Monotonic(now), Self::Monotonic(old)) => now.since(old).map(|us| us as f64 * 1e-6),
-            _ => Some(f64::INFINITY),
-        }
-    }
-}
-
 /// Simulation history and scratch storage for one instance of a cloth definition.
 #[derive(Clone, Debug)]
 pub struct State {
-    time: Option<Clock>,
+    id: Identity,
+    time: Option<Timestamp>,
     owed: f64,
     held: [Vec<Vec3>; 2],
     laid: [bool; 2],
@@ -291,30 +224,30 @@ const OWN: f64 = 0.09;
 // A slower speed is none: a still body's fall into denormal numbers, which the processor takes twice as long over.
 const RESTS: f64 = 1e-12;
 
-/// Workgroup size and bone limit of the compatibility constructor. See [`Cloth::new_cpu`].
-pub const BONES: usize = 128;
-
 impl Cloth {
-    /// Prepare at most [`BONES`] bones. Use [`Cloth::new_cpu`] to exceed that limit.
-    /// The acceleration uses scene units per second squared.
-    pub fn new(bones: &[Hung], capsules: Vec<Capsule>, gravity: impl Into<Gravity>, limits: Limits) -> Result<Cloth, Unswung> {
-        if bones.len() > BONES {
-            return Err(Unswung::Long);
+    /// Validate and own a set of chains. GPU workgroup limits apply only at preparation time.
+    pub fn new(config: Config<'_>) -> Result<Self, ConfigError> {
+        let Config { bones, capsules, gravity, limits } = config;
+        let Gravity { acceleration: gravity, down } = gravity;
+        if !limits.valid() {
+            return Err(ConfigError::InvalidLimits);
         }
-        Self::new_cpu(bones, capsules, gravity, limits)
-    }
-
-    /// Build chains independently of GPU limits. Supply an acceleration vector or [`Gravity`].
-    pub fn new_cpu(bones: &[Hung], capsules: Vec<Capsule>, gravity: impl Into<Gravity>, limits: Limits) -> Result<Self, Unswung> {
-        let Gravity { acceleration: gravity, down } = gravity.into();
+        if !norm(gravity).is_finite() {
+            return Err(ConfigError::InvalidGravity);
+        }
+        for (capsule, c) in capsules.iter().enumerate() {
+            if !norm(c.from).is_finite() || !norm(c.to).is_finite() || !c.radius.is_finite() || c.radius <= 0.0 {
+                return Err(ConfigError::InvalidCapsule { capsule });
+            }
+        }
         let mut children = vec![None; bones.len()];
         for (at, h) in bones.iter().enumerate() {
             if let Some(parent) = h.after {
                 if parent >= at {
-                    return Err(Unswung::AfterLater { bone: at });
+                    return Err(ConfigError::AfterLater { bone: at });
                 }
                 if children[parent].replace(h.joint).is_some() {
-                    return Err(Unswung::Branch { bone: parent });
+                    return Err(ConfigError::Branch { bone: parent });
                 }
             }
         }
@@ -323,48 +256,62 @@ impl Cloth {
         for (at, h) in bones.iter().enumerate() {
             let next = children[at];
             if !slots.insert(h.slot) {
-                return Err(Unswung::Duplicate { bone: at });
+                return Err(ConfigError::Duplicate { bone: at });
             }
             if next.is_some() && h.swing.tip.is_some() {
-                return Err(Unswung::TipInside { bone: at });
+                return Err(ConfigError::TipInside { bone: at });
             }
-            let tip = next.or(h.swing.tip).ok_or(Unswung::NoTip { bone: at })?;
+            let tip = next.or(h.swing.tip).ok_or(ConfigError::NoTip { bone: at })?;
             let length = norm(sub(tip, h.joint));
             if !length.is_finite() || length <= 1e-6 {
-                return Err(Unswung::NoTip { bone: at });
+                return Err(ConfigError::NoTip { bone: at });
             }
             let root = h.after.map_or(at, |a| made[a].root);
-            let omega = std::f64::consts::TAU * h.swing.stiff.max(0.0);
-            made.push(Bone { slot: h.slot, after: h.after, carries: next.is_some(), root, joint: h.joint, tip, length, omega, damp: h.swing.damp.max(0.0), cone: h.swing.cone.clamp(0.0, std::f64::consts::PI).sin_cos() });
+            let omega = std::f64::consts::TAU * h.swing.stiff;
+            if !(omega * omega).is_finite()
+                || omega < 0.0
+                || !(omega * h.swing.damp).powi(2).is_finite()
+                || h.swing.damp < 0.0
+                || !(0.0..=std::f64::consts::PI).contains(&h.swing.cone)
+            {
+                return Err(ConfigError::InvalidSwing { bone: at });
+            }
+            made.push(Bone {
+                slot: h.slot,
+                after: h.after,
+                carries: next.is_some(),
+                root,
+                joint: h.joint,
+                tip,
+                length,
+                omega,
+                damp: h.swing.damp,
+                cone: h.swing.cone.sin_cos(),
+            });
         }
         if let Some(capsule) = capsules.iter().position(|c| slots.contains(&c.slot)) {
-            return Err(Unswung::OnCloth { capsule });
+            return Err(ConfigError::OnCloth { capsule });
         }
         let rows = ring::rows(bones);
         let springs = made.iter().map(|b| Spring::over(b.omega, b.damp, TICK)).collect();
-        let limits = Limits { gap: limits.gap.min(LONGEST_GAP), ..limits };
-        let invalid_gpu_slot = made.iter().map(|b| b.slot).chain(capsules.iter().map(|c| c.slot))
-            .find(|&slot| table::slot_word(slot).is_err());
-        Ok(Cloth { bones: made, capsules, gravity, down, invalid_gpu_slot, limits, rows, springs, laid: None })
+        let gap_us =
+            Timestamp::from_seconds(limits.gap.min(LONGEST_GAP)).ok_or(ConfigError::InvalidLimits)?.as_micros() as u32;
+        Ok(Cloth {
+            id: Identity::default(),
+            bones: made,
+            capsules,
+            gravity,
+            down,
+            gap_us,
+            jump: limits.jump,
+            rows,
+            springs,
+            laid: None,
+        })
     }
 
-    /// Compatibility adapter for two-segment colliders. Empty or invalid input disables draping.
-    /// Use [`Cloth::try_drape`] for error reporting and arbitrary segment counts.
-    pub fn laid_over(mut self, legs: &[Leg], roots: &[usize]) -> Cloth {
-        let colliders: Vec<_> = legs.iter().copied().map(Collider::from).collect();
-        if self.prepare_drape(&colliders, roots, true).is_err() {
-            self.clear_drape();
-        }
-        self
-    }
-
-    /// Prepare a CPU contact field for the selected root indices. Failure preserves the previous field.
-    /// Recreate instance state after changing the definition.
-    pub fn try_drape(&mut self, colliders: &[Collider], roots: &[usize]) -> Result<(), DrapeError> {
-        self.prepare_drape(colliders, roots, false)
-    }
-
-    fn prepare_drape(&mut self, colliders: &[Collider], roots: &[usize], guard_anchor: bool) -> Result<(), DrapeError> {
+    /// Build a definition with an articulated contact field. Root indices refer to the bone list.
+    pub fn with_drape(mut self, colliders: &[Collider], roots: &[usize]) -> Result<Self, DrapeError> {
         if roots.is_empty() || colliders.is_empty() {
             return Err(DrapeError::Empty);
         }
@@ -375,8 +322,9 @@ impl Cloth {
         }
         let tips: Vec<Vec3> = self.bones.iter().map(|b| b.tip).collect();
         let hoops = ring::hoops(&self.rows, &tips, unit(self.gravity).unwrap_or(self.down));
-        self.laid = Some(Laid::over(&self.bones, colliders, roots, &hoops, guard_anchor)?);
-        Ok(())
+        self.laid = Some(Laid::over(&self.bones, colliders, roots, &hoops)?);
+        self.id = Identity::default();
+        Ok(self)
     }
 
     /// Whether this definition has a prepared contact field.
@@ -384,36 +332,33 @@ impl Cloth {
         self.laid.is_some()
     }
 
-    /// Remove the CPU contact field. Recreate instance state after changing the definition.
-    pub fn clear_drape(&mut self) {
-        self.laid = None;
-    }
-
-    /// Whether palette slot `slot` is one of its bones.
-    pub fn swings(&self, slot: usize) -> bool {
-        self.bones.iter().any(|b| b.slot == slot)
-    }
-
-    /// How many bones it swings.
-    pub fn bones(&self) -> usize {
-        self.bones.len()
-    }
-
     fn slots(&self) -> impl Iterator<Item = usize> + '_ {
-        self.bones.iter().map(|b| b.slot).chain(self.capsules.iter().map(|c| c.slot)).chain(self.laid.iter().flat_map(Laid::slots))
-    }
-
-    /// The first bone, capsule or collider slot outside the palette of length `len`.
-    pub fn past(&self, len: usize) -> Option<usize> {
-        self.slots().find(|&s| s >= len)
+        self.bones
+            .iter()
+            .map(|b| b.slot)
+            .chain(self.capsules.iter().map(|c| c.slot))
+            .chain(self.laid.iter().flat_map(Laid::slots))
     }
 
     /// A state for it at rest, its room made, so advancing and reading it allocate nothing.
-    pub fn state(&self) -> State {
+    pub fn create_state(&self) -> State {
         let (n, round) = (self.bones.len(), self.capsules.len());
-        let posed = || Posed { joints: Vec::with_capacity(n), aims: Vec::with_capacity(n), pulls: Vec::with_capacity(n), capsules: Vec::with_capacity(round) };
-        let room = Room { now: posed(), skins: Vec::with_capacity(n), capsules: Vec::with_capacity(round), springs: Vec::with_capacity(n), shown: Vec::with_capacity(n), laid: self.laid.as_ref().map(Laid::room).unwrap_or_default() };
+        let posed = || Posed {
+            joints: Vec::with_capacity(n),
+            aims: Vec::with_capacity(n),
+            pulls: Vec::with_capacity(n),
+            capsules: Vec::with_capacity(round),
+        };
+        let room = Room {
+            now: posed(),
+            skins: Vec::with_capacity(n),
+            capsules: Vec::with_capacity(round),
+            springs: Vec::with_capacity(n),
+            shown: Vec::with_capacity(n),
+            laid: self.laid.as_ref().map(Laid::room).unwrap_or_default(),
+        };
         State {
+            id: self.id.clone(),
             time: None,
             owed: 0.0,
             held: [Vec::with_capacity(n), Vec::with_capacity(n)],
@@ -430,47 +375,41 @@ impl Cloth {
         }
     }
 
-    /// Advance this definition's state at `now` seconds. Supply the animated palette or a saved
-    /// row per cloth bone in `driven`. Recreate the state whenever the definition changes.
-    pub fn advance<T: Slot>(&self, palette: &[T], driven: Option<&[T]>, state: &mut State, now: f64) -> Advanced {
-        if !now.is_finite() {
-            return Advanced::Still;
+    /// Advance once. The palette provides capsule and collider transforms even with compact bone rows.
+    pub fn step<T: Slot>(&self, state: &mut State, pose: Pose<'_, T>, now: Timestamp) -> Result<Step, FrameError> {
+        self.id.check(&state.id)?;
+        if pose.mask.is_some() || pose.travel != [0.0; 3] {
+            return Err(FrameError::UnsupportedPose);
         }
-        self.advance_clock(palette, driven, state, Clock::Seconds(now))
-    }
-
-    /// Advance on the same timeline as [`crate::soft::Soft::step_at`].
-    pub fn advance_at<T: Slot>(&self, palette: &[T], driven: Option<&[T]>, state: &mut State, now: Timestamp) -> Advanced {
-        self.advance_clock(palette, driven, state, Clock::Monotonic(now))
-    }
-
-    fn advance_clock<T: Slot>(&self, palette: &[T], driven: Option<&[T]>, state: &mut State, now: Clock) -> Advanced {
-        if state.time.is_some() && (state.was.joints.len() != self.bones.len() || state.was.capsules.len() != self.capsules.len()) {
-            return Advanced::Still;
+        let (palette, driven) = (pose.palette, pose.rows);
+        if driven.is_some_and(|rows| rows.len() < self.bones.len()) {
+            return Err(FrameError::MissingRows);
         }
-        if self.out_of(palette.len()) || driven.is_some_and(|d| d.len() < self.bones.len()) {
-            return Advanced::Still;
+        let skip = if driven.is_some() { self.bones.len() } else { 0 };
+        if let Some(slot) = self.slots().skip(skip).find(|&slot| slot >= palette.len()) {
+            return Err(FrameError::MissingSlot(slot));
         }
         let elapsed = match state.time {
             None => None,
             Some(old) => match now.since(old) {
-                None => return Advanced::Still,
-                Some(dt) => Some(dt),
+                None => return Ok(Step::Unchanged),
+                Some(us) => Some(us),
             },
         };
         let mut room = std::mem::take(&mut state.room);
         self.pose(palette, driven, &mut room);
-        let mut moved = self.bones.iter().zip(state.was.joints.iter().zip(&room.now.joints)).filter(|(b, _)| b.after.is_none());
-        let jumped = moved.any(|(_, (a, b))| norm(sub(*a, *b)) > self.limits.jump);
+        let mut moved =
+            self.bones.iter().zip(state.was.joints.iter().zip(&room.now.joints)).filter(|(b, _)| b.after.is_none());
+        let jumped = moved.any(|(_, (a, b))| norm(sub(*a, *b)) > self.jump);
         let done = match elapsed {
-            None => Advanced::New,
-            Some(e) if e > self.limits.gap => Advanced::Gap,
-            _ if jumped => Advanced::Jump,
-            _ => Advanced::Swung,
+            None => Step::New,
+            Some(e) if e > u64::from(self.gap_us) => Step::Gap,
+            _ if jumped => Step::Jump,
+            _ => Step::Advanced,
         };
         match (done, elapsed) {
-            (Advanced::Swung, Some(dt)) => {
-                self.integrate(state, &mut room, dt);
+            (Step::Advanced, Some(dt)) => {
+                self.integrate(state, &mut room, dt as f64 * 1e-6);
                 self.show(state, &mut room);
             }
             _ => {
@@ -499,31 +438,25 @@ impl Cloth {
             let back = room.skins[b.root].inverse().unwrap_or(Affine::IDENTITY);
             state.held[0].push(back.apply(*tip));
         }
-        if done != Advanced::Swung {
+        if done != Step::Advanced {
             let [last, before] = &mut state.held;
             before.clone_from(last);
             state.laid[1] = state.laid[0];
         }
         state.room = room;
-        done
+        Ok(done)
     }
 
-    /// Its bones' rows in `palette` into `into`, one a bone in its order, where `into` is given.
-    pub fn kept<T: Slot>(&self, palette: &[T], into: Option<&mut [T]>) {
-        let Some(into) = into else { return };
-        for (row, b) in into.iter_mut().zip(&self.bones) {
-            if let Some(&at) = palette.get(b.slot) {
-                *row = at;
-            }
+    /// Apply the requested history to the matching animated pose.
+    pub fn evaluate<T: Slot>(&self, state: &State, out: &mut [T], frame: Frame) -> Result<(), FrameError> {
+        self.id.check(&state.id)?;
+        if let Some(slot) = self.bones.iter().map(|b| b.slot).find(|&slot| slot >= out.len()) {
+            return Err(FrameError::MissingSlot(slot));
         }
-    }
-
-    /// Apply the simulated transforms to a copy of the animated pose. For `earlier`, pass the previous
-    /// animated pose. An instance that has never advanced leaves the output unchanged.
-    pub fn read<T: Slot>(&self, out: &mut [T], state: &State, earlier: bool) {
+        let earlier = frame == Frame::Previous;
         let held = &state.held[usize::from(earlier)];
-        if self.out_of(out.len()) || held.len() != self.bones.len() {
-            return;
+        if state.time.is_none() {
+            return Ok(());
         }
         for (k, b) in self.bones.iter().enumerate().rev() {
             let (skin, root) = (out[b.slot].affine(), out[self.bones[b.root].slot].affine());
@@ -539,16 +472,15 @@ impl Cloth {
             }
             out[b.slot] = T::of(Affine::about(turn, driven, joint).then_after(&skin));
         }
-    }
-
-    fn out_of(&self, len: usize) -> bool {
-        self.past(len).is_some()
+        Ok(())
     }
 
     fn pose<T: Slot>(&self, palette: &[T], driven: Option<&[T]>, room: &mut Room) {
         let Room { now, skins, .. } = room;
         skins.clear();
-        skins.extend(self.bones.iter().enumerate().map(|(k, b)| driven.map_or(palette[b.slot], |d| d[k]).affine()));
+        skins.extend(
+            self.bones.iter().enumerate().map(|(k, b)| driven.map_or_else(|| palette[b.slot], |d| d[k]).affine()),
+        );
         now.joints.clear();
         now.joints.extend(self.bones.iter().zip(&*skins).map(|(b, s)| s.apply(b.joint)));
         now.aims.clear();
@@ -577,7 +509,14 @@ impl Cloth {
             let ends = f64::from(tick) * time - state.owed;
             let (at, middle) = ((ends / dt).clamp(0.0, 1.0), ((ends - 0.5 * time) / dt).clamp(0.0, 1.0));
             room.capsules.clear();
-            room.capsules.extend(state.was.capsules.iter().zip(&room.now.capsules).map(|(a, b)| (lerp(a.0, b.0, at), lerp(a.1, b.1, at), b.2)));
+            room.capsules.extend(
+                state
+                    .was
+                    .capsules
+                    .iter()
+                    .zip(&room.now.capsules)
+                    .map(|(a, b)| (lerp(a.0, b.0, at), lerp(a.1, b.1, at), b.2)),
+            );
             for (k, b) in self.bones.iter().enumerate() {
                 let driven = lerp(state.was.joints[k], room.now.joints[k], at);
                 let aim = lerp(state.was.aims[k], room.now.aims[k], at);
@@ -589,7 +528,8 @@ impl Cloth {
                 let goes = scale(sub(aim, state.aims[k]), each);
                 let moves = scale(sub(target, state.targets[k]), each);
                 let push = add(pull, scale(sub(goes, moves), 2.0 * b.damp * b.omega));
-                let (off, gains) = springs[k].moved(sub(state.tips[k], state.targets[k]), sub(state.speeds[k], moves), push);
+                let (off, gains) =
+                    springs[k].moved(sub(state.tips[k], state.targets[k]), sub(state.speeds[k], moves), push);
                 let free = add(target, off);
                 let (tip, hangs, way) = self.held(b, joint, target, free, &room.capsules);
                 state.speeds[k] = add(add(moves, gains), scale(sub(tip, free), each));
@@ -611,7 +551,9 @@ impl Cloth {
         room.shown.clear();
         for (k, b) in self.bones.iter().enumerate() {
             let (driven, aim) = (room.now.joints[k], room.now.aims[k]);
-            let (joint, target) = b.after.map_or((driven, aim), |a| (room.shown[a], add(room.shown[a], mat_vec(&state.turns[a], sub(aim, driven)))));
+            let (joint, target) = b.after.map_or((driven, aim), |a| {
+                (room.shown[a], add(room.shown[a], mat_vec(&state.turns[a], sub(aim, driven))))
+            });
             let tip = add(state.tips[k], scale(add(state.speeds[k], state.shares[k]), state.owed));
             room.shown.push(self.held(b, joint, target, tip, &room.now.capsules).0);
         }
@@ -635,7 +577,14 @@ impl Cloth {
         }
     }
 
-    fn held(&self, b: &Bone, joint: Vec3, target: Vec3, tip: Vec3, capsules: &[(Vec3, Vec3, f64)]) -> (Vec3, Vec3, Vec3) {
+    fn held(
+        &self,
+        b: &Bone,
+        joint: Vec3,
+        target: Vec3,
+        tip: Vec3,
+        capsules: &[(Vec3, Vec3, f64)],
+    ) -> (Vec3, Vec3, Vec3) {
         let aim = unit(sub(target, joint)).unwrap_or(self.down);
         let mut tip = tip;
         for &(a, z, radius) in capsules {
@@ -650,7 +599,9 @@ impl Cloth {
         let cos = dot(way, aim);
         let (wide, along) = b.cone;
         if cos < along {
-            let side = unit(sub(way, scale(aim, cos))).or_else(|| unit(cross(aim, [1.0, 0.0, 0.0]))).unwrap_or([0.0, 1.0, 0.0]);
+            let side = unit(sub(way, scale(aim, cos)))
+                .or_else(|| unit(cross(aim, [1.0, 0.0, 0.0])))
+                .unwrap_or([0.0, 1.0, 0.0]);
             way = add(scale(aim, along), scale(side, wide));
         }
         (add(joint, scale(way, b.length)), aim, way)
@@ -666,11 +617,7 @@ fn stretch(turn: &mut Mat3, now: Vec3, by: Vec3) {
 
 fn ticks(due: f64) -> (u32, f64) {
     let whole = (due / TICK + 1e-6).floor() as u32;
-    if whole > MOST {
-        (MOST, due / f64::from(MOST))
-    } else {
-        (whole, TICK)
-    }
+    if whole > MOST { (MOST, due / f64::from(MOST)) } else { (whole, TICK) }
 }
 
 #[cfg(test)]

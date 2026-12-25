@@ -3,7 +3,7 @@ members = ["crates/legato-math"]
 resolver = "3"
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.95"
 license = "GPL-3.0-or-later"
@@ -19,10 +19,10 @@ repository.workspace = true
 publish = false
 readme = "README.md"
 description = "Secondary motion for skeletons, spring chains and cloth"
-include = ["src/**/*.rs", "shaders/*.hlsli", "tests/**/*.rs", "examples/*.rs", "docs/*.md", "README.md", "LICENSE", "Cargo.toml", "Cargo.lock"]
+include = ["src/**/*.rs", "shaders/*.hlsli", "tests/**/*.rs", "examples/*.rs", "docs/*.md", "docs/*.svg", "docs/data/*.csv", "API.md", "README.md", "LICENSE", "Cargo.toml", "Cargo.lock"]
 
 [dependencies]
-legato-math = { path = "crates/legato-math", version = "0.1.0" }
+legato-math = { path = "crates/legato-math", version = "0.2.0" }
 
 [package.metadata.docs.rs]
 targets = ["x86_64-unknown-linux-gnu", "aarch64-apple-darwin", "x86_64-pc-windows-msvc"]
