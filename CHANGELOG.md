@@ -3,6 +3,7 @@
 ## 0.2.0 — Unreleased
 
 - Freeze the [integration contract](API.md) and check the [source declarations](docs/api-0.2.0.txt) during verification.
+- Keep the 120 Hz cloth clock steady across rounded frame timestamps on the CPU and in HLSL. This fixes excess tip error at 30 Hz.
 - Expose palette planning queries and reusable spring evaluation storage.
 - Preserve the previous spring sample on dropout and fill late rows once per timestamp on CPU and GPU.
 - Follow animated segment lengths and scaled capsule radii. Allow per-frame exclusion of stale articulated colliders.

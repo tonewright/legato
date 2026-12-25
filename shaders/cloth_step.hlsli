@@ -162,7 +162,7 @@ void cloth_swing(uint lane, uint now, uint rows, bool advance, bool earlier)
     if (gs_past != 0) return;
 
     const uint   stood = cloth_state(KEPT_STOOD), elapsed = now - cloth_state(KEPT_TIME);
-    const uint   owed  = cloth_state(KEPT_OWED);
+    const int    owed  = asint(cloth_state(KEPT_OWED));
     const float3 from  = kept(KEPT_ORIGIN);
     const bool   steps = advance && (elapsed != 0 || stood == 0);
     bool         lasts = stood != 0 && elapsed <= cw(CLOTH_GAP);
@@ -205,12 +205,14 @@ void cloth_swing(uint lane, uint now, uint rows, bool advance, bool earlier)
         }
         AllMemoryBarrierWithGroupSync();
         const bool  swings = lasts && gs_jumped == 0;
-        const uint  tick = cw(CLOTH_TICK), most = cw(CLOTH_MOST), units = elapsed * CLOTH_UNITS, due = owed + units;
-        const uint  whole = due / tick, ticks = min(whole, most);
+        const uint  tick = cw(CLOTH_TICK), most = cw(CLOTH_MOST), units = elapsed * CLOTH_UNITS;
+        // Match the rounded CPU clock. Keep a one-unit deficit for the next frame.
+        const uint due = swings ? uint(int(units) + owed) : 0;
+        const uint  whole = (due + CLOTH_UNITS / 2) / tick, ticks = min(whole, most);
         const bool  ticking = whole <= most;
         const float length_of = ticking ? float(tick) : float(due) / most, second = 1e-6 / CLOTH_UNITS;
-        const float time = length_of * second, keeps = ticking ? cf(CLOTH_OWN) : pow(cf(CLOTH_OWN), length_of / tick);
-        const uint  left = !swings || !ticking ? 0 : due - whole * tick;
+        const float time = length_of * second, keeps = ticking ? cf(CLOTH_OWN) : pow(abs(cf(CLOTH_OWN)), length_of / tick);
+        const int   left = ticking ? int(due) - int(whole * tick) : 0;
         if (swings) {
             [loop] for (uint n = 1; n <= ticks; ++n) {
                 const float ends = n * length_of - owed;
@@ -233,7 +235,7 @@ void cloth_swing(uint lane, uint now, uint rows, bool advance, bool earlier)
             gs_turn[lane]          = UNTURNED;
         }
         if (mine) {
-            gs_held[lane] = gs_tip[lane] + (gs_speed[lane] + share) * (left * second);
+            gs_held[lane] = gs_tip[lane] + (gs_speed[lane] + share) * (max(0, left) * second);
             keep(own + KEPT_TIP, gs_tip[lane]);
             keep(own + KEPT_SPEED, gs_speed[lane]);
             keep(own + KEPT_SHARE, share);
@@ -269,7 +271,7 @@ void cloth_swing(uint lane, uint now, uint rows, bool advance, bool earlier)
             gs_held[lane] = shown;
         }
         if (lane == 0) {
-            cloth_clock(1, now, left);
+            cloth_clock(1, now, asuint(left));
             keep(KEPT_ORIGIN, g_origin);
         }
         AllMemoryBarrierWithGroupSync();

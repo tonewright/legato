@@ -30,4 +30,4 @@ For a Y-up rig measured in centimetres, use `Gravity::earth([0.0, 1.0, 0.0], 0.0
 
 Use [`Timestamp`](../src/time.rs) for both solvers. Each instance keeps the full microsecond count. GPU passes receive `wrapping_micros()`. Clear GPU history on a rewind or after a full 32-bit cycle without a step.
 
-CPU cloth caps the configured reset gap at 0.25 s. It normally advances in 1/120 s ticks. If five or more ticks are due, it divides the elapsed time across four longer steps.
+CPU cloth caps the configured reset gap at 0.25 s. Cloth normally advances in 1/120 s ticks. The CPU and shader count thirds of a microsecond so a tick spans exactly 25,000 units. When a timestamp falls one unit short of a tick, the solver completes it and carries the deficit into the next frame. If five or more ticks are due, it divides the elapsed time across four longer steps.

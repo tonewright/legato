@@ -15,7 +15,7 @@ Offsets in the tables are counted in 32-bit words. GPU times are wrapping micros
 | `soft_swing` in [soft_step.hlsli](../shaders/soft_step.hlsli) | 32 | Table and state word access, source rows, output rows and root travel |
 | `cloth_swing` in [cloth_step.hlsli](../shaders/cloth_step.hlsli) | 128 | Table and state access, the current palette, translations relative to the first row and output writes |
 
-The prototypes at the start of each header define the required callbacks. Cloth callback `row_of(slot, origin)` subtracts the supplied origin from the translation. `cloth_put` receives the final translation with the origin restored. `cloth_clock` writes the three consecutive words beginning at `KEPT_STOOD`.
+The prototypes at the start of each header define the required callbacks. Cloth callback `row_of(slot, origin)` subtracts the supplied origin from the translation. `cloth_put` receives the final translation with the origin restored. `cloth_clock` writes the three consecutive words beginning at `KEPT_STOOD`. Store the `KEPT_OWED` word unchanged. It carries a signed remainder in thirds of a microsecond. The value `0xffffffff` represents a one-unit deficit after timestamp rounding. Clear history when reassigning an instance.
 
 Read `Prepared::kernel()` and `threads()` to select the entry point and group size. Upload `words()` once per definition and allocate `state_words()` zeroed words per instance. The layouts are in `gpu::soft` and `gpu::cloth`.
 

@@ -174,7 +174,8 @@ struct Bone {
 pub struct State {
     id: Identity,
     time: Option<Timestamp>,
-    owed: f64,
+    // Signed remainder in thirds of a microsecond, shared with the compute clock.
+    owed: i32,
     held: [Vec<Vec3>; 2],
     laid: [bool; 2],
     tips: Vec<Vec3>,
@@ -216,7 +217,10 @@ struct Room {
 // A step's length is part of how a ring swings: a share moves its tips off their bones' length, and the next step puts
 // them back as a spring whose stiffness goes by the step squared. So it is a time's, never a share of
 // a frame's.
-pub(crate) const TICK: f64 = 1.0 / 120.0;
+const UNITS: i32 = crate::gpu::cloth::CLOTH_UNITS as i32;
+const SECONDS_PER_UNIT: f64 = 1e-6 / UNITS as f64;
+pub(crate) const TICK_UNITS: u32 = 1_000_000 * UNITS as u32 / 120;
+const TICK: f64 = 1.0 / 120.0;
 // A slow frame takes longer steps, not more: a frame's cloth costs at most this many at any frame time.
 pub(crate) const MOST: u32 = 4;
 // What a strand keeps of its swing apart from its row's over a `TICK`: below this rings hardly tighten.
@@ -376,7 +380,7 @@ impl Cloth {
         State {
             id: self.id.clone(),
             time: None,
-            owed: 0.0,
+            owed: 0,
             held: [Vec::with_capacity(n), Vec::with_capacity(n)],
             laid: [false; 2],
             tips: Vec::with_capacity(n),
@@ -427,7 +431,7 @@ impl Cloth {
         };
         match (done, elapsed) {
             (Step::Advanced, Some(dt)) => {
-                self.integrate(state, &mut room, dt as f64 * 1e-6);
+                self.integrate(state, &mut room, dt as i32);
                 self.show(state, &mut room);
             }
             _ => {
@@ -440,7 +444,7 @@ impl Cloth {
                 }
                 state.turns.clear();
                 state.turns.resize(self.bones.len(), IDENTITY3);
-                state.owed = 0.0;
+                state.owed = 0;
             }
         }
         if let Some(laid) = laid {
@@ -514,9 +518,10 @@ impl Cloth {
         }));
     }
 
-    fn integrate(&self, state: &mut State, room: &mut Room, dt: f64) {
-        let due = state.owed + dt;
-        let (ticks, time) = ticks(due);
+    fn integrate(&self, state: &mut State, room: &mut Room, micros: i32) {
+        // The configured reset gap bounds an integrated frame to 250,000 microseconds.
+        let dt = f64::from(micros) * 1e-6;
+        let (ticks, time, left) = ticks(micros * UNITS + state.owed);
         let springs = if time > TICK {
             room.springs.clear();
             room.springs.extend(self.bones.iter().map(|b| Spring::over(b.omega, b.damp, time)));
@@ -526,7 +531,7 @@ impl Cloth {
         };
         let (keep, each) = (OWN.powf(time / TICK), 1.0 / time);
         for tick in 1..=ticks {
-            let ends = f64::from(tick) * time - state.owed;
+            let ends = f64::from(tick) * time - f64::from(state.owed) * SECONDS_PER_UNIT;
             let (at, middle) = ((ends / dt).clamp(0.0, 1.0), ((ends - 0.5 * time) / dt).clamp(0.0, 1.0));
             room.capsules.clear();
             room.capsules.extend(
@@ -568,7 +573,7 @@ impl Cloth {
             }
             self.shared(state, keep, each);
         }
-        state.owed = (due - f64::from(ticks) * time).max(0.0);
+        state.owed = left;
     }
 
     fn show(&self, state: &State, room: &mut Room) {
@@ -578,7 +583,10 @@ impl Cloth {
             let (joint, target) = b.after.map_or((driven, aim), |a| {
                 (room.shown[a], add(room.shown[a], mat_vec(&state.turns[a], sub(aim, driven))))
             });
-            let tip = add(state.tips[k], scale(add(state.speeds[k], state.shares[k]), state.owed));
+            let tip = add(
+                state.tips[k],
+                scale(add(state.speeds[k], state.shares[k]), f64::from(state.owed.max(0)) * SECONDS_PER_UNIT),
+            );
             room.shown.push(self.held(b, joint, target, tip, norm(sub(aim, driven)), &room.now.capsules).0);
         }
     }
@@ -641,9 +649,15 @@ fn stretch(turn: &mut Mat3, now: Vec3, by: Vec3) {
     }
 }
 
-fn ticks(due: f64) -> (u32, f64) {
-    let whole = (due / TICK + 1e-6).floor() as u32;
-    if whole > MOST { (MOST, due / f64::from(MOST)) } else { (whole, TICK) }
+// A tick boundary can round down by one third of a microsecond on our input clock.
+// Take that tick now and carry the deficit. Dropping it would introduce clock drift.
+fn ticks(due: i32) -> (u32, f64, i32) {
+    let whole = (due + UNITS / 2) as u32 / TICK_UNITS;
+    if whole > MOST {
+        (MOST, f64::from(due) * SECONDS_PER_UNIT / f64::from(MOST), 0)
+    } else {
+        (whole, TICK, due - (whole * TICK_UNITS) as i32)
+    }
 }
 
 #[cfg(test)]

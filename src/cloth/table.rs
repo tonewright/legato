@@ -5,7 +5,7 @@
 //! header, its bones chain by chain, its chains, capsules and rings' rows, every place counted from the set's start. Its
 //! tick is in `CLOTH_UNITS` of a microsecond, which it is a whole count of, so no frame's time is rounded.
 
-use super::{Cloth, MOST, OWN, TICK};
+use super::{Cloth, MOST, OWN, TICK_UNITS};
 use crate::gpu::{GpuError, Kernel, Prepared, cloth::*, float_word, slot_word};
 
 impl Cloth {
@@ -74,7 +74,7 @@ impl Cloth {
         ];
         head.iter().for_each(|&(at, n)| w[at as usize] = n as u32);
         w[CLOTH_GAP as usize] = self.gap_us;
-        w[CLOTH_TICK as usize] = (TICK * 1e6 * f64::from(CLOTH_UNITS)).round() as u32;
+        w[CLOTH_TICK as usize] = TICK_UNITS;
         w[CLOTH_MOST as usize] = MOST;
         let [x, y, z] = self.gravity;
         let numbers = [

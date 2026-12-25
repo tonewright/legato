@@ -84,7 +84,7 @@ pub fn soft_holds(words: &[u32], slots: u32) -> bool {
 /// Trailing storage is allowed.
 pub fn cloth_holds(words: &[u32], slots: u32) -> bool {
     use super::cloth::*;
-    use crate::cloth::{MOST, OWN, TICK};
+    use crate::cloth::{MOST, OWN, TICK_UNITS};
     if words.len() < CLOTH_HEADER as usize {
         return false;
     }
@@ -97,7 +97,7 @@ pub fn cloth_holds(words: &[u32], slots: u32) -> bool {
         || !(1..=CLOTH_LONGEST_GAP).contains(&h(CLOTH_GAP))
         || !positive(h(CLOTH_JUMP))
         || h(CLOTH_MOST) != MOST
-        || h(CLOTH_TICK) != (TICK * 1e6 * f64::from(CLOTH_UNITS)).round() as u32
+        || h(CLOTH_TICK) != TICK_UNITS
         || h(CLOTH_OWN) != (OWN as f32).to_bits()
         || !finite(&words[CLOTH_GRAVITY as usize..CLOTH_TICK as usize])
         || !normalized((0..3).map(|i| f32::from_bits(h(CLOTH_DOWN + i)).powi(2)).sum())

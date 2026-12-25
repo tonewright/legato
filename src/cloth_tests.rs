@@ -310,11 +310,27 @@ fn at_x(f: i32) -> Affine {
 
 #[test]
 fn a_frame_takes_at_most_four_ticks_and_leaves_less_than_one_of_its_time_owed() {
-    for thousandths in 1..=200 {
-        let due = f64::from(thousandths) / 1000.0;
-        let (count, time) = ticks(due);
-        let left = due - f64::from(count) * time;
-        assert!(count <= 4 && (-1e-8..1.0 / 120.0).contains(&left), "{due}: {count} of {time}");
+    for due in 1..=750_000 {
+        let (count, time, left) = ticks(due);
+        assert!(count <= 4 && (-1..25_000).contains(&left));
+        let elapsed = f64::from(count) * time + f64::from(left) / 3_000_000.0;
+        assert!((elapsed - f64::from(due) / 3_000_000.0).abs() < 1e-12);
+    }
+}
+
+#[test]
+fn rounded_frame_times_keep_the_fixed_tick_without_clock_drift() {
+    for rate in [30u64, 40, 60, 120] {
+        let (mut last, mut owed) = (0, 0);
+        for frame in 1..=rate * 60 {
+            let now = (frame * 1_000_000 + rate / 2) / rate;
+            let (count, time, left) = ticks((now - last) as i32 * 3 + owed);
+            assert_eq!(u64::from(count) * rate, 120, "{rate} Hz frame {frame}");
+            assert_eq!(time, 1.0 / 120.0);
+            assert!(left.abs() <= 1);
+            (last, owed) = (now, left);
+        }
+        assert_eq!(owed, 0);
     }
 }
 

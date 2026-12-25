@@ -42,7 +42,9 @@ fn apart(cloth: &Cloth, pose: &dyn Fn(f64) -> Vec<Affine>, tips: &[Vec3]) -> [f6
             .zip(fine.iter().step_by(step))
             .flat_map(|(a, b)| a.iter().zip(b))
             .map(|(&a, &b)| norm(sub(a, b)));
-        most(off.collect()) / size
+        let error = most(off.collect()) / size;
+        eprintln!("{rate} Hz, 95th percentile relative tip error {:.4}%", 100.0 * error);
+        error
     })
 }
 
