@@ -30,7 +30,7 @@ The [stop example](../examples/stop.rs) demonstrates the API with a different sp
 
 ## Standalone verification
 
-The Windows x64 run used Rust 1.95.0 (MSVC) and the locked, offline workspace. Both debug and release passed 94 tests and one doctest. The 60 Hz replay compared all four measurements in each of 600 archived rows. The largest absolute difference was 0.000000109 mm against a tolerance of 0.0001 mm.
+The Windows x64 (MSVC) and Ubuntu x64 (WSL, GNU) runs used Rust 1.95.0 and the locked, offline workspace. Both debug and release passed 94 tests and one doctest. The Windows 60 Hz replay compared all four measurements in each of 600 archived rows. The largest absolute difference was 0.000000109 mm against a tolerance of 0.0001 mm.
 
 The [cloth tests](../src/cloth/rate_tests.rs) measure the 95th percentile of tip position error divided by the 95th percentile of reference tip displacement. The reference samples the animation at 1,440 Hz. Each run discards the first second and compares the next two seconds at matching timestamps. The limit stays at 10%.
 

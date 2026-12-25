@@ -54,3 +54,9 @@ jobs:
           persist-credentials: false
       - run: rustup target add wasm32-unknown-unknown
       - run: cargo check --target wasm32-unknown-unknown --workspace --all-targets --locked --offline
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python3 tools/lab/web/build.py
+      - run: node --check tools/lab/web/lab.js
+      - run: node tools/lab/web/check.mjs

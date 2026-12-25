@@ -10,6 +10,12 @@ Legato adds secondary motion to animated skeletons. It takes the animated transf
 | Chains that bend, collide or move together around a hem | [`cloth::Cloth`](src/cloth.rs) | [Move a hanging segment](examples/chain.rs) |
 | An existing rig with sparse or packed transforms | [`Slot` and `Pose`](src/slot.rs) | [Two independent instances](tests/pose.rs) |
 
+## Interactive motion lab
+
+[Build the offline demo](tools/lab/README.md) to compare three synchronized poses. Change the frame rate, tune a spring, scrub through a landing or see how a capsule deflects a linked hem. The page runs the Rust solvers compiled to WebAssembly.
+
+[![Motion lab showing a landing with Classic and Directional displacement curves](docs/motion-lab.png)](tools/lab/README.md)
+
 ## Choosing a response
 
 **Try a hard stop or a landing first.** A gentle walk can look identical in Classic and Directional. Keep the animation, spring settings and weights identical when comparing them.

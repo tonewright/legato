@@ -20,4 +20,6 @@ The [verification workflow](.github/workflows/check.yml) repeats tests in releas
 
 The source check inspects dependency boundaries, shader includes and the frozen [declaration list](docs/api-0.2.0.txt). Run `python tools/api_surface.py` to inspect the current list. Keep the 0.2.0 snapshot fixed during integration. This source comparison cannot replace compilation or behavioral tests. The Rust suite exercises the solvers and packed layouts. A GPU consumer must also compile its adapters and compare the resulting poses to the CPU cases.
 
-Keep [API.md](API.md) and its [public tests](tests/api.rs) in sync with exported behavior. Describe interface or unit changes in [DECISIONS.md](DECISIONS.md), update the examples, and record compatibility changes in [CHANGELOG.md](CHANGELOG.md). Contributions retain their attribution and use the repository's GPL-3.0-or-later license.
+Keep [API.md](API.md) and its [public tests](tests/api.rs) in sync with exported behavior. Describe interface or unit changes in [DECISIONS.md](DECISIONS.md), update the examples, and record compatibility changes in [CHANGELOG.md](CHANGELOG.md). The [lab guide](tools/lab/README.md) covers browser verification. Run the separate workspace's formatting, Clippy and test commands after changing a lab tool.
+
+Contributions retain their attribution and use the repository's GPL-3.0-or-later license.

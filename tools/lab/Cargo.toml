@@ -9,3 +9,6 @@ publish = false
 
 [dependencies]
 legato = { path = "../.." }
+
+[lib]
+crate-type = ["cdylib", "rlib"]

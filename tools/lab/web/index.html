@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Legato · Motion lab</title>
+<style>{{style.css}}</style>
+</head>
+<body>
+<header>
+ <div class="brand"><svg viewBox="0 0 42 32" width="38" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"><path d="M3 22Q10 1 17 18T31 10"/><path d="M11 22Q18 1 25 18T39 10" opacity=".52"/></g></svg>Legato</div>
+ <span class="version">0.2.0</span><span class="status" id="status">Loading solver…</span>
+</header>
+<main>
+ <div class="title"><h1>Motion lab</h1>
+ <div class="switch" aria-label="Rig"><button id="spring" aria-pressed="true">Pendant</button><button id="cloth" aria-pressed="false">Linked cloth</button></div></div>
+ <div class="layout">
+ <section>
+ <div class="panel stage">
+  <div id="labels"></div>
+  <canvas id="view" aria-label="Three synchronized views of a moving rig"></canvas>
+  <div class="transport">
+   <button id="play" aria-label="Pause" title="Play or pause"></button>
+   <button id="prev" title="Previous frame" aria-label="Previous frame">❮</button>
+   <button id="next" title="Next frame" aria-label="Next frame">❯</button>
+   <input type="range" id="time" min="0" max="120" value="34" aria-label="Frame">
+   <output id="clock">0.57 s</output>
+   <select id="speed" aria-label="Playback speed"><option value=".25">¼×</option><option value=".5" selected>½×</option><option value="1">1×</option></select>
+  </div>
+ </div>
+ <div class="panel graph">
+ <div class="row"><h2 id="metric">Tip displacement</h2><div id="peaks"></div></div>
+ <canvas id="plot" aria-label="Displacement in millimetres over two seconds. Drag to scrub."></canvas>
+ </div>
+ </section>
+ <aside class="panel">
+  <div class="row"><h2>Controls</h2><button id="reset">Reset</button></div>
+  <label for="motion">Motion</label><select id="motion"><option>Hard stop</option><option selected>Landing</option><option>Continuous sway</option></select>
+  <label for="rate">Simulation rate</label><select id="rate"><option>30 Hz</option><option selected>60 Hz</option><option>120 Hz</option><option>144 Hz</option></select>
+  <div class="divider"></div>
+  <label for="hz">Frequency <output id="hzVal"></output></label><input id="hz" type="range" min=".5" max="6" step=".1" value="2.5">
+  <label for="decay"><span id="decayName">Settle time</span><output id="decayVal"></output></label><input id="decay" type="range" min=".1" max="1.5" step=".05" value=".65">
+  <div id="stretchBox"><label for="stretch">Stretch limit <output id="stretchVal"></output></label><input id="stretch" type="range" min="0" max=".4" step=".01" value=".16"></div>
+  <div id="gravityBox" hidden><label for="gravity">Gravity</label><select id="gravity"><option>Down</option><option>Right</option><option>Zero gravity</option></select></div>
+  <p id="hint"></p>
+ </aside>
+ </div>
+ <footer><span>Legato · Synthetic motion study</span><span>Rust / WebAssembly · GPL-3.0-or-later</span></footer>
+</main>
+<script>const moduleData="{{wasm}}";</script>
+<script>{{lab.js}}</script>
+</body></html>

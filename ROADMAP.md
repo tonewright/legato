@@ -2,7 +2,7 @@
 
 ## Verify the extraction
 
-- Repeat the [Windows standalone checks](docs/REPLAY.md#standalone-verification) on Linux and macOS for both Rust crates.
+- Repeat the [Windows and Linux standalone checks](docs/REPLAY.md#standalone-verification) on native macOS for both Rust crates.
 - Validate the HLSL adapters with a consumer and replay identical pose inputs on the CPU and GPU.
 - Compare a hard stop and a landing across 30, 60 and 120 Hz. Record peak offset, return time and any persistent energy.
 - Extend the [allocation measurements](docs/PERFORMANCE.md) to articulated draping and irregular frame intervals.
