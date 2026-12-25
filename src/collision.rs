@@ -7,9 +7,13 @@ use legato_math::Vec3;
 /// A capsule cloth is pushed out of: the segment from `from` to `to` at rest on palette slot `slot`, `radius` around it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Capsule {
+    /// Palette index driving this capsule.
     pub slot: usize,
+    /// First endpoint at rest in scene units.
     pub from: Vec3,
+    /// Second endpoint at rest in scene units.
     pub to: Vec3,
+    /// Positive rest radius in scene units.
     pub radius: f64,
 }
 

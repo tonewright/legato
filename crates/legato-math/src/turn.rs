@@ -8,8 +8,10 @@ use crate::{Mat3, Vec3, cross, dot, mat_mul, mat_vec, scale, sub, transpose, uni
 /// A turn: `w, x, y, z`, unit.
 pub type Quat = [f64; 4];
 
+/// Identity rotation in scalar-first order.
 pub const NO_TURN: Quat = [1.0, 0.0, 0.0, 0.0];
 
+/// Hamilton product. For unit rotations, apply b first and then a.
 pub fn mul(a: Quat, b: Quat) -> Quat {
     [
         a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3],
@@ -19,15 +21,18 @@ pub fn mul(a: Quat, b: Quat) -> Quat {
     ]
 }
 
+/// Negate the vector part. For a unit quaternion this reverses the turn.
 pub fn conjugate(q: Quat) -> Quat {
     [q[0], -q[1], -q[2], -q[3]]
 }
 
+/// Scale to unit length, falling back to identity below a norm of 1e-12.
 pub fn normalised(q: Quat) -> Quat {
     let n = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
     if n < 1e-12 { NO_TURN } else { q.map(|c| c / n) }
 }
 
+/// Convert a unit quaternion to a row-major rotation matrix.
 pub fn to_matrix(q: Quat) -> Mat3 {
     let [w, x, y, z] = normalised(q);
     [

@@ -6,8 +6,8 @@
 #![forbid(unsafe_code)]
 
 macro_rules! layout {
-    ($($name:ident = $value:expr;)*) => {
-        $(#[allow(missing_docs)] pub const $name: u32 = $value;)*
+    ($(#[doc = $doc:literal] $name:ident = $value:expr;)*) => {
+        $(#[doc = $doc] pub const $name: u32 = $value;)*
         /// Every constant of the layout by name, as the HLSL that reads it states them.
         pub const LAYOUT: &[(&str, u32)] = &[$((stringify!($name), $name)),*];
     };
@@ -43,7 +43,9 @@ fn palette_size(slots: impl Iterator<Item = usize>) -> Option<usize> {
 /// Reset thresholds in seconds and scene units.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Limits {
+    /// Reset after a longer interval in seconds. Minimum 1 microsecond.
     pub gap: f64,
+    /// Positive reset distance in scene units.
     pub jump: f64,
 }
 
@@ -56,29 +58,41 @@ impl Limits {
 /// A history sample to apply to matching animated transforms.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Frame {
+    /// Use the latest accepted sample with the current animated pose.
     Current,
+    /// Pair the preceding sample with the preceding animated pose.
     Previous,
 }
 
 /// Outcome of an accepted simulation call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
+    /// The first sample established a baseline.
     New,
+    /// Integrated the elapsed interval.
     Advanced,
     /// A repeated spring sample supplied previously absent rows without advancing time.
     Filled,
+    /// The time gap exceeded the configured limit and reset history.
     Gap,
+    /// A displacement exceeded the jump limit and reset history.
     Jump,
+    /// An older or repeated sample left history untouched.
     Unchanged,
 }
 
 /// An input error detected before modifying history or output.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameError {
+    /// State belongs to a different definition.
     WrongDefinition,
+    /// Index of a required palette row outside the supplied slice.
     MissingSlot(usize),
+    /// Compact input has fewer rows than the definition has bones.
     MissingRows,
+    /// Cloth received spring travel or availability, or springs received a collider mask.
     UnsupportedPose,
+    /// Extra spring displacement contains a nonfinite component.
     InvalidTravel,
 }
 

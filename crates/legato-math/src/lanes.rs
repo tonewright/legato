@@ -39,8 +39,10 @@ each! {
 }
 
 impl Four {
+    /// Zero in all four lanes.
     pub const ZERO: Four = Four::of([0.0; 4]);
 
+    /// Load four lanes in array order.
     #[inline(always)]
     pub const fn of(each: [f32; 4]) -> Four {
         // SAFETY: both are sixteen bytes of any bits.
@@ -53,12 +55,14 @@ impl Four {
         Four::of([one; 4])
     }
 
+    /// Return the lanes in their original order.
     #[inline(always)]
     pub const fn each(self) -> [f32; 4] {
         // SAFETY: both are sixteen bytes of any bits.
         unsafe { std::mem::transmute::<Held, [f32; 4]>(self.0) }
     }
 
+    /// Square root per lane. Negative inputs yield NaN.
     #[inline(always)]
     pub fn sqrt(self) -> Four {
         #[cfg(target_arch = "x86_64")]

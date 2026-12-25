@@ -14,7 +14,9 @@ use legato_math::{Affine, IDENTITY3, Mat3, Vec3, add, between, dot, mat_mul, mat
 /// Inputs borrowed only while building a spring definition.
 #[derive(Clone, Copy, Debug)]
 pub struct Config<'a> {
+    /// Spring bones in parent-first order.
     pub bones: &'a [Bone],
+    /// Time and distance thresholds for resetting history.
     pub limits: Limits,
 }
 
@@ -47,11 +49,17 @@ pub struct Spring {
 /// it names, zero at rest.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bone {
+    /// Animated palette index for this bone.
     pub slot: usize,
+    /// Parent index in the bone slice, or None for an independent root.
     pub after: Option<usize>,
+    /// Bind-space pivot in scene units.
     pub joint: Vec3,
+    /// Bind-space endpoint in scene units.
     pub tip: Vec3,
+    /// Local response. None inherits parent motion only.
     pub spring: Option<Spring>,
+    /// Optional destination for an additive delta. Leaves the source row intact.
     pub adds: Option<usize>,
 }
 
@@ -59,13 +67,25 @@ pub struct Bone {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConfigError {
     /// It is carried by itself or a bone after it.
-    AfterLater { bone: usize },
+    AfterLater {
+        /// Zero-based index in the bone slice.
+        bone: usize,
+    },
     /// Its tip lies at its joint.
-    NoTip { bone: usize },
+    NoTip {
+        /// Zero-based index in the bone slice.
+        bone: usize,
+    },
     /// Its spring states a time that is none, a limit past a quarter turn, or a stretch of its whole length.
-    NoSpring { bone: usize },
+    NoSpring {
+        /// Zero-based index in the bone slice.
+        bone: usize,
+    },
     /// A slot is written twice, or used for both input and additive output.
-    Conflict { slot: usize },
+    Conflict {
+        /// Conflicting palette index.
+        slot: usize,
+    },
     /// The gap or jump threshold is outside the supported range.
     InvalidLimits,
 }

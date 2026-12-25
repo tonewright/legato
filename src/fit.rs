@@ -11,16 +11,22 @@ use legato_math::{Mat3, Vec3, add, dot, norm, on_segment, scale, sub, symmetric_
 /// bone of the chain.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Seen {
+    /// Bind-space vertex position in scene units.
     pub at: Vec3,
+    /// Slot carrying at least half the weight, if present.
     pub dominant: Option<usize>,
+    /// Whether any chain bone influences the vertex.
     pub on_chain: bool,
 }
 
 /// What a chain swings by: its last bone's tip, each bone's stiffness in hertz and damping, and its capsules.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fitted {
+    /// Estimated terminal endpoint in bind space.
     pub tip: Vec3,
+    /// Frequency in hertz and damping ratio for each bone in input order.
     pub swings: Vec<(f64, f64)>,
+    /// Estimated rest-space obstacles attached to the surrounding rig.
     pub capsules: Vec<Capsule>,
 }
 

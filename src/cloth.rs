@@ -25,10 +25,15 @@ use spring::Spring;
 /// chain's first bone, the chains it swings beside.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Swing {
+    /// Nonnegative natural frequency in hertz.
     pub stiff: f64,
+    /// Damping ratio. Zero is undamped and one is critical.
     pub damp: f64,
+    /// Maximum deflection from the driven direction in radians, from zero through pi.
     pub cone: f64,
+    /// Rest endpoint in scene units. Required only for the last bone in the chain.
     pub tip: Option<Vec3>,
+    /// Optional coupling group for the first bone of a chain.
     pub ring: Option<Ring>,
 }
 
@@ -36,6 +41,7 @@ pub struct Swing {
 /// ring of the cloth.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ring {
+    /// Group identifier scoped to this cloth definition.
     pub id: u32,
 }
 
@@ -78,40 +84,61 @@ impl From<Vec3> for Gravity {
 /// One bone of a chain, at palette slot `slot`, its joint at rest `joint`; `after`, the chain's bone it hangs from.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hung {
+    /// Unique animated palette index to read and update.
     pub slot: usize,
+    /// Parent bone index in definition order, or None for a root.
     pub after: Option<usize>,
+    /// Rest pivot in the common bind space.
     pub joint: Vec3,
+    /// Dynamics and endpoint for this segment.
     pub swing: Swing,
 }
 
 /// Why chains cannot swing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConfigError {
+    /// The parent must precede its child.
     AfterLater {
+        /// Zero-based index in the bone slice.
         bone: usize,
     },
+    /// Missing endpoint, nonfinite length or length at most 1e-6 scene units.
     NoTip {
+        /// Zero-based index in the bone slice.
         bone: usize,
     },
+    /// Only a terminal bone may specify an explicit endpoint.
     TipInside {
+        /// Zero-based index in the bone slice.
         bone: usize,
     },
+    /// A segment has multiple children. Each chain must be linear.
     Branch {
+        /// Zero-based index in the bone slice.
         bone: usize,
     },
+    /// A capsule reads a palette slot written by this cloth.
     OnCloth {
+        /// Zero-based index in the capsule list.
         capsule: usize,
     },
     /// A cloth bone shares an output slot with a preceding bone.
     Duplicate {
+        /// Zero-based index in the bone slice.
         bone: usize,
     },
+    /// The gap or jump threshold is outside the supported range.
     InvalidLimits,
+    /// Gravity or its fallback direction is invalid.
     InvalidGravity,
+    /// Capsule geometry is invalid. Check endpoints and radius.
     InvalidCapsule {
+        /// Zero-based index in the capsule list.
         capsule: usize,
     },
+    /// Frequency, damping or cone angle is outside the supported range.
     InvalidSwing {
+        /// Zero-based index in the bone slice.
         bone: usize,
     },
 }
@@ -134,9 +161,13 @@ impl ConfigError {
 /// Rest geometry and settings for one cloth definition.
 #[derive(Clone, Debug)]
 pub struct Config<'a> {
+    /// Unbranched chains in parent-first order.
     pub bones: &'a [Hung],
+    /// Animated contacts in the same bind space as the chains.
     pub capsules: Vec<Capsule>,
+    /// Acceleration in scene units per second squared and a fallback direction.
     pub gravity: Gravity,
+    /// History reset thresholds. The gap is capped at 0.25 seconds.
     pub limits: Limits,
 }
 
