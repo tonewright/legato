@@ -24,6 +24,7 @@ groupshared Posed    gs_was[MOST_BONES], gs_now[MOST_BONES];
 groupshared float3   gs_tip[MOST_BONES], gs_speed[MOST_BONES], gs_aim[MOST_BONES], gs_target[MOST_BONES], gs_held[MOST_BONES];
 groupshared float3x3 gs_turn[MOST_BONES];
 groupshared float3   gs_from_was[MOST_CAPSULES], gs_to_was[MOST_CAPSULES], gs_from[MOST_CAPSULES], gs_to[MOST_CAPSULES];
+groupshared float    gs_radius[MOST_CAPSULES];
 groupshared float3   gs_row_off[MOST_ROWS], gs_row_speed[MOST_ROWS];
 
 static float3 g_origin;
@@ -83,13 +84,14 @@ float3 unit_or(float3 a, float3 none)
     return unit_of(a, u) ? u : none;
 }
 
-Hung hung(uint rec, float3 joint, float3 target, float3 tip, float at)
+Hung hung(uint rec, float3 joint, float3 target, float3 tip, float at, float span)
 {
     Hung       h;
-    const uint capsules = cw(CLOTH_CAPSULES), first_of = cw(CLOTH_CAPSULE_AT);
+    const uint capsules = cw(CLOTH_CAPSULES);
+    const bool usable = span > 1e-12 && isfinite(span);
     h.hangs = unit_or(target - joint, cvec(CLOTH_DOWN));
     [loop] for (uint c = 0; c < capsules; ++c) {
-        const float  radius = cf(first_of + c * CAPSULE_WORDS + CAPSULE_RADIUS);
+        const float  radius = gs_radius[c];
         const float3 a = lerp(gs_from_was[c], gs_from[c], at), along = lerp(gs_to_was[c], gs_to[c], at) - a;
         const float  size = dot(along, along);
         const float3 near = a + along * (size > 0.0 ? saturate(dot(tip - a, along) / size) : 0.0), off = tip - near;
@@ -101,7 +103,7 @@ Hung hung(uint rec, float3 joint, float3 target, float3 tip, float at)
         const float3 side = unit_or(h.way - h.hangs * cosine, unit_or(cross(h.hangs, float3(1, 0, 0)), float3(0, 1, 0)));
         h.way = h.hangs * level + side * cf(rec + BONE_WIDE);
     }
-    h.tip = joint + h.way * cf(rec + BONE_LENGTH);
+    h.tip = joint + h.way * (usable ? span : cf(rec + BONE_LENGTH));
     return h;
 }
 
@@ -121,7 +123,8 @@ void swing_chain(uint chain, float time, bool tick, float at, float middle)
         const float3 off = gs_tip[k] - gs_target[k], speed = gs_speed[k] - moves;
         const Spring s   = spring_of(rec, time, tick);
         const float3 free = target + off * s.held + speed * s.carried + push * s.pushed;
-        const Hung   h    = hung(rec, joint, target, free, at);
+        const float span = lerp(length(gs_was[k].aim - gs_was[k].joint), length(gs_now[k].aim - gs_now[k].joint), at);
+        const Hung   h    = hung(rec, joint, target, free, at, span);
         gs_speed[k]       = moves + speed * s.slowed - off * s.back + push * s.carried + (h.tip - free) * each;
         const float3x3 turn = to_matrix(between(h.hangs, h.way));
         gs_turn[k] = turn;
@@ -192,6 +195,9 @@ void cloth_swing(uint lane, uint now, uint rows, bool advance, bool earlier)
         }
         if (capsuled) {
             const Affine by = row_of(cw(round + CAPSULE_SLOT), g_origin);
+            const float3x3 axes = transpose(by.m);
+            const float size = max(length(axes[0]), max(length(axes[1]), length(axes[2])));
+            gs_radius[lane]   = cf(round + CAPSULE_RADIUS) * size;
             gs_from[lane]     = apply(by, cvec(round + CAPSULE_FROM));
             gs_to[lane]       = apply(by, cvec(round + CAPSULE_TO));
             gs_from_was[lane] = kept(round_kept) + shift;
@@ -251,7 +257,7 @@ void cloth_swing(uint lane, uint now, uint rows, bool advance, bool earlier)
                     target = gs_held[k - 1] + mul(gs_turn[k - 1], target - joint);
                     joint  = gs_held[k - 1];
                 }
-                gs_held[k] = hung(bone_at(k), joint, target, gs_held[k], 1.0).tip;
+                gs_held[k] = hung(bone_at(k), joint, target, gs_held[k], 1.0, length(gs_now[k].aim - gs_now[k].joint)).tip;
             }
         }
         GroupMemoryBarrierWithGroupSync();

@@ -2,7 +2,7 @@
 
 Legato adds secondary motion to animated skeletons. It takes the animated transforms for a frame and computes how a pendant, a soft region, a strand of hair or a hem follows through. You supply the rig, clock and renderer.
 
-**[0.2.0 API preview](API.md) · Rust 1.95 · No external crate dependencies.** The workspace contains `legato` and [`legato-math`](crates/legato-math). CPU simulation works without a graphics device. The [HLSL kernels](docs/GPU.md) are optional.
+**[0.2.0 API frozen for integration](API.md) · Rust 1.95 · No external crate dependencies.** The workspace contains `legato` and [`legato-math`](crates/legato-math). CPU simulation works without a graphics device. The [HLSL kernels](docs/GPU.md) are optional.
 
 | What should move? | Start here | Example |
 | --- | --- | --- |
@@ -73,12 +73,14 @@ Start with the [API contract and frame example](API.md). Both solvers follow the
 4. Call `evaluate(&state, &mut output, Frame::Current)` for each draw. Start each output from the matching animated pose to avoid applying motion twice.
 5. For comparisons, pass the animated and evaluated tip positions to [`diagnostics::Probe`](src/diagnostics.rs). Keep the input animation and measurement point identical.
 
+Use [palette planning](API.md#palette-planning) to gather compact input rows and reserve additive destinations. [Active contacts and scale](API.md#active-contacts-and-scale) covers stale colliders and scaled chains.
+
 ### Porting to a new engine
 
 | Requirement | API |
 | --- | --- |
 | Different up axis, including zero gravity | [`Gravity::with_down`](src/cloth.rs) accepts acceleration and a fallback direction. |
-| More than 32 springs or 128 cloth bones | Keep the connected group intact on the CPU. Spring evaluation above 32 bones uses temporary heap storage. |
+| More than 32 springs or 128 cloth bones | Keep the connected group intact on the CPU. For repeated spring reads use [a reusable workspace](API.md#reusable-evaluation-storage). |
 | Cloth around a tail, moving cable or multiple limbs | [`Cloth::with_drape`](src/cloth.rs) accepts articulated colliders with one or more segments each. |
 | Optional GPU acceleration | `prepare_gpu()` checks capacities and packing. Route unsupported definitions to the CPU. |
 

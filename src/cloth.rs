@@ -15,7 +15,7 @@ use legato_math::{
 mod laid;
 mod ring;
 mod spring;
-pub(crate) mod table;
+mod table;
 
 use laid::Laid;
 use spring::Spring;
@@ -216,11 +216,11 @@ struct Room {
 // A step's length is part of how a ring swings: a share moves its tips off their bones' length, and the next step puts
 // them back as a spring whose stiffness goes by the step squared. So it is a time's, never a share of
 // a frame's.
-const TICK: f64 = 1.0 / 120.0;
+pub(crate) const TICK: f64 = 1.0 / 120.0;
 // A slow frame takes longer steps, not more: a frame's cloth costs at most this many at any frame time.
-const MOST: u32 = 4;
+pub(crate) const MOST: u32 = 4;
 // What a strand keeps of its swing apart from its row's over a `TICK`: below this rings hardly tighten.
-const OWN: f64 = 0.09;
+pub(crate) const OWN: f64 = 0.09;
 // A slower speed is none: a still body's fall into denormal numbers, which the processor takes twice as long over.
 const RESTS: f64 = 1e-12;
 
@@ -332,12 +332,28 @@ impl Cloth {
         self.laid.is_some()
     }
 
-    fn slots(&self) -> impl Iterator<Item = usize> + '_ {
-        self.bones
-            .iter()
-            .map(|b| b.slot)
-            .chain(self.capsules.iter().map(|c| c.slot))
-            .chain(self.laid.iter().flat_map(Laid::slots))
+    /// Number of compact input rows.
+    pub fn bone_count(&self) -> usize {
+        self.bones.len()
+    }
+
+    /// Bone slots, then capsule slots, then every articulated segment slot in definition order.
+    pub fn input_slots(&self) -> impl Iterator<Item = usize> + '_ {
+        self.base_slots().chain(self.laid.iter().flat_map(|field| field.slots(None)))
+    }
+
+    /// Written bone slots in definition order.
+    pub fn output_slots(&self) -> impl Iterator<Item = usize> + '_ {
+        self.bones.iter().map(|b| b.slot)
+    }
+
+    /// Full palette length including all colliders. None on index overflow.
+    pub fn required_slots(&self) -> Option<usize> {
+        crate::palette_size(self.input_slots())
+    }
+
+    fn base_slots(&self) -> impl Iterator<Item = usize> + '_ {
+        self.output_slots().chain(self.capsules.iter().map(|c| c.slot))
     }
 
     /// A state for it at rest, its room made, so advancing and reading it allocate nothing.
@@ -386,7 +402,9 @@ impl Cloth {
             return Err(FrameError::MissingRows);
         }
         let skip = if driven.is_some() { self.bones.len() } else { 0 };
-        if let Some(slot) = self.slots().skip(skip).find(|&slot| slot >= palette.len()) {
+        let laid = self.laid.as_ref().filter(|field| state.drapes && field.slots(pose.colliders).next().is_some());
+        let contacts = laid.into_iter().flat_map(|field| field.slots(pose.colliders));
+        if let Some(slot) = self.base_slots().skip(skip).chain(contacts).find(|&slot| slot >= palette.len()) {
             return Err(FrameError::MissingSlot(slot));
         }
         let elapsed = match state.time {
@@ -425,9 +443,8 @@ impl Cloth {
                 state.owed = 0.0;
             }
         }
-        let laid = self.laid.as_ref().filter(|_| state.drapes);
         if let Some(laid) = laid {
-            laid.lay(&|slot| palette[slot].affine(), &room.now.joints, &mut room.shown, &mut room.laid);
+            laid.lay(pose.colliders, &|slot| palette[slot].affine(), &room.now.joints, &mut room.shown, &mut room.laid);
         }
         std::mem::swap(&mut state.was, &mut room.now);
         state.time = Some(now);
@@ -490,7 +507,10 @@ impl Cloth {
         now.capsules.clear();
         now.capsules.extend(self.capsules.iter().map(|c| {
             let s = palette[c.slot].affine();
-            (s.apply(c.from), s.apply(c.to), c.radius)
+            // A sphere stays spherical under uniform scale. Use the largest transformed
+            // basis length as its circular radius under axis-dependent scale.
+            let size = (0..3).map(|i| norm(legato_math::column(&s.m, i))).fold(0.0, f64::max);
+            (s.apply(c.from), s.apply(c.to), c.radius * size)
         }));
     }
 
@@ -531,7 +551,11 @@ impl Cloth {
                 let (off, gains) =
                     springs[k].moved(sub(state.tips[k], state.targets[k]), sub(state.speeds[k], moves), push);
                 let free = add(target, off);
-                let (tip, hangs, way) = self.held(b, joint, target, free, &room.capsules);
+                // Interpolate lengths separately so turning a rigid segment cannot shorten it.
+                let old_length = norm(sub(state.was.aims[k], state.was.joints[k]));
+                let new_length = norm(sub(room.now.aims[k], room.now.joints[k]));
+                let length = old_length + (new_length - old_length) * at;
+                let (tip, hangs, way) = self.held(b, joint, target, free, length, &room.capsules);
                 state.speeds[k] = add(add(moves, gains), scale(sub(tip, free), each));
                 if dot(state.speeds[k], state.speeds[k]) < RESTS * RESTS {
                     state.speeds[k] = [0.0; 3];
@@ -555,7 +579,7 @@ impl Cloth {
                 (room.shown[a], add(room.shown[a], mat_vec(&state.turns[a], sub(aim, driven))))
             });
             let tip = add(state.tips[k], scale(add(state.speeds[k], state.shares[k]), state.owed));
-            room.shown.push(self.held(b, joint, target, tip, &room.now.capsules).0);
+            room.shown.push(self.held(b, joint, target, tip, norm(sub(aim, driven)), &room.now.capsules).0);
         }
     }
 
@@ -583,9 +607,11 @@ impl Cloth {
         joint: Vec3,
         target: Vec3,
         tip: Vec3,
+        length: f64,
         capsules: &[(Vec3, Vec3, f64)],
     ) -> (Vec3, Vec3, Vec3) {
         let aim = unit(sub(target, joint)).unwrap_or(self.down);
+        let length = if length > 1e-12 && length.is_finite() { length } else { b.length };
         let mut tip = tip;
         for &(a, z, radius) in capsules {
             let near = on_segment(a, z, tip);
@@ -604,11 +630,11 @@ impl Cloth {
                 .unwrap_or([0.0, 1.0, 0.0]);
             way = add(scale(aim, along), scale(side, wide));
         }
-        (add(joint, scale(way, b.length)), aim, way)
+        (add(joint, scale(way, length)), aim, way)
     }
 }
 
-// A bone laid over a leg is as long as the way between its strand's points there, or the cloth on it folds at its ends.
+// Drape corrections can change the distance between adjacent chain points.
 fn stretch(turn: &mut Mat3, now: Vec3, by: Vec3) {
     for (row, now) in turn.iter_mut().zip(now) {
         *row = add(*row, scale(by, now));

@@ -50,6 +50,9 @@ impl Cloth {
         }
         w[CLOTH_CAPSULE_AT as usize] = w.len() as u32;
         for c in &self.capsules {
+            if c.from != c.to && c.from.map(|x| x as f32) == c.to.map(|x| x as f32) {
+                return Err(GpuError::Number);
+            }
             w.push(slot_word(c.slot)?);
             for &value in c.from.iter().chain(&c.to).chain(&[c.radius]) {
                 w.push(float_word(value)?);
@@ -89,66 +92,13 @@ impl Cloth {
         }
         let state_words =
             KEPT_HEADER + self.bones.len() as u32 * KEPT_BONE_WORDS + self.capsules.len() as u32 * KEPT_CAPSULE_WORDS;
+        if !holds(&w, u32::MAX) {
+            return Err(GpuError::Number);
+        }
         Ok(Prepared { kernel: Kernel::Cloth, words: w, state_words })
     }
 
     fn chain(&self, root: usize) -> Vec<usize> {
         std::iter::successors(Some(root), |&at| self.bones.iter().position(|b| b.after == Some(at))).collect()
     }
-}
-
-/// Whether every word the pass reads of the set `t` begins with lies in it, its bones' and capsules' slots below
-/// `slots`, and every chain and row names bones it holds, a chain whole and after the one before it.
-pub fn holds(t: &[u32], slots: u32) -> bool {
-    if t.len() < CLOTH_HEADER as usize {
-        return false;
-    }
-    let h = |k: u32| t[k as usize];
-    let list = |at: u32, count: u32, size: u32| {
-        t.get(at as usize..(at as usize).checked_add((count as usize).checked_mul(size as usize)?)?)
-    };
-    let bones = h(CLOTH_BONES);
-    if bones == 0
-        || bones > MOST_BONES
-        || h(CLOTH_CHAINS) > bones
-        || h(CLOTH_CAPSULES) > MOST_CAPSULES
-        || h(CLOTH_ROWS) > MOST_ROWS
-    {
-        return false;
-    }
-    // A unit vector packed from f64 should stay within a few f32 ulps of unit length.
-    let down_squared: f32 = (0..3).map(|i| f32::from_bits(h(CLOTH_DOWN + i)).powi(2)).sum();
-    if !down_squared.is_finite()
-        || (down_squared - 1.0).abs() > 8.0 * f32::EPSILON
-        || h(CLOTH_CHAIN_AT) != CLOTH_HEADER + bones * CLOTH_BONE_WORDS
-        || h(CLOTH_CAPSULE_AT) != h(CLOTH_CHAIN_AT) + h(CLOTH_CHAINS) * CHAIN_WORDS
-        || h(CLOTH_ROW_AT) != h(CLOTH_CAPSULE_AT) + h(CLOTH_CAPSULES) * CAPSULE_WORDS
-    {
-        return false;
-    }
-    let (Some(all), Some(chains), Some(capsules), Some(rows)) = (
-        list(CLOTH_HEADER, bones, CLOTH_BONE_WORDS),
-        list(h(CLOTH_CHAIN_AT), h(CLOTH_CHAINS), CHAIN_WORDS),
-        list(h(CLOTH_CAPSULE_AT), h(CLOTH_CAPSULES), CAPSULE_WORDS),
-        list(h(CLOTH_ROW_AT), h(CLOTH_ROWS), RING_ROW_WORDS),
-    ) else {
-        return false;
-    };
-    let follows = chains.chunks(CHAIN_WORDS as usize).try_fold(0u32, |next, c| {
-        (c[CHAIN_FIRST as usize] == next && c[CHAIN_COUNT as usize] != 0)
-            .then(|| next.checked_add(c[CHAIN_COUNT as usize]))?
-    });
-    let named = |r: &[u32]| {
-        r[ROW_COUNT as usize] != 0
-            && r[ROW_COUNT as usize] <= bones
-            && list(r[ROW_AT as usize], r[ROW_COUNT as usize], 1).is_some_and(|of| of.iter().all(|&b| b < bones))
-    };
-    follows == Some(bones)
-        && all.chunks(CLOTH_BONE_WORDS as usize).zip(0u32..).all(|(b, at)| {
-            b[BONE_SLOT as usize] < slots
-                && b[BONE_ROOT as usize] <= at
-                && (b[BONE_ROW as usize] == CLOTH_NONE || b[BONE_ROW as usize] < h(CLOTH_ROWS))
-        })
-        && capsules.chunks(CAPSULE_WORDS as usize).all(|c| c[CAPSULE_SLOT as usize] < slots)
-        && rows.chunks(RING_ROW_WORDS as usize).all(named)
 }

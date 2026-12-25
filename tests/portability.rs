@@ -98,7 +98,8 @@ fn cpu_springs_propagate_a_parent_across_the_workgroup_boundary() {
     set.evaluate(&state, &mut a, Frame::Current).unwrap();
     assert_ne!(a[64], Affine::IDENTITY);
     let mut b = input.clone();
-    set.evaluate(&state, &mut b, Frame::Current).unwrap();
+    let mut workspace = set.create_workspace();
+    set.evaluate_with_workspace(&state, &mut b, Frame::Current, &mut workspace).unwrap();
     assert_eq!(a, b);
     set.step(&mut state, Pose::new(&input).with_mask(&[!1u64, 1]), Timestamp::from_micros(50_000)).unwrap();
     set.evaluate(&state, &mut input, Frame::Current).unwrap();
@@ -316,4 +317,90 @@ fn a_link_entirely_in_the_second_batch_contributes_even_with_four_idle_links() {
     cloth.step(&mut state, Pose::new(&pose), Timestamp::default()).unwrap();
     cloth.evaluate(&state, &mut pose, Frame::Current).unwrap();
     assert!(pose[0].apply([0.2, 0.0, -1.0])[0] > 0.21);
+}
+
+#[test]
+fn disabled_and_stale_colliders_need_no_palette_entries() {
+    let base = Cloth::new(legato::cloth::Config {
+        bones: &[segment(0)],
+        capsules: vec![],
+        gravity: ZERO.into(),
+        limits: LIMITS,
+    })
+    .unwrap();
+    let def = base.with_drape(&[collider(1, 1), collider(2, 4)], &[0]).unwrap();
+    assert_eq!(def.input_slots().collect::<Vec<_>>(), [0, 1, 2, 3, 4, 5]);
+    assert_eq!(def.required_slots(), Some(6));
+    let mut state = def.create_state();
+    let mut palette = [Affine::IDENTITY; 6];
+    for entry in &mut palette[2..] {
+        entry.t[0] = 0.1;
+    }
+    let t = Timestamp::from_micros;
+    let tip = segment(0).swing.tip.unwrap();
+    let show = |s: &legato::cloth::State| {
+        let mut out = [Affine::IDENTITY];
+        def.evaluate(s, &mut out, Frame::Current).unwrap();
+        out[0].apply(tip)
+    };
+    def.step(&mut state, Pose::new(&palette).with_active_colliders(&[2]), t(0)).unwrap();
+    assert!(show(&state)[0] > tip[0] + 0.01);
+    let short = Pose::new(&palette[..2]);
+    assert_eq!(def.step(&mut state, short, t(1)), Err(legato::FrameError::MissingSlot(2)));
+    def.step(&mut state, short.with_active_colliders(&[1]), t(1)).unwrap();
+    assert!(norm(sub(show(&state), tip)) < 1e-8);
+    def.step(&mut state, Pose::new(&palette[..1]).with_active_colliders(&[]), t(2)).unwrap();
+    state.set_drapes(false);
+    def.step(&mut state, Pose::new(&[]).with_rows(&palette[..1]), t(3)).unwrap();
+    state.set_drapes(true);
+    def.step(&mut state, Pose::new(&palette), t(4)).unwrap();
+    assert!(show(&state)[0] > tip[0] + 0.01);
+}
+
+#[test]
+fn scaled_chains_keep_their_joints_and_animated_lengths() {
+    let joint = [0.0, 0.0, -1.0];
+    let end = [0.0, 0.0, -2.0];
+    let mut bones = [segment(0), segment(1)];
+    bones[0].joint = ZERO;
+    bones[0].swing.tip = None;
+    bones[1].joint = joint;
+    bones[1].after = Some(0);
+    bones[1].swing.tip = Some(end);
+    let def =
+        Cloth::new(legato::cloth::Config { bones: &bones, capsules: vec![], gravity: ZERO.into(), limits: LIMITS })
+            .unwrap();
+    for (scale, ratio) in [(0.5, 1.0), (1.2, 1.0), (2.0, 0.8)] {
+        let mut state = def.create_state();
+        let mut previous = None;
+        for (frame, x) in [0.0, 0.0, 0.1, 0.1].into_iter().enumerate() {
+            let mut rows = [Affine::scaled(scale, ZERO); 2];
+            rows[1].m[2][2] *= ratio;
+            rows[1].t[2] = scale * (ratio - 1.0);
+            for row in &mut rows {
+                row.t[0] = x;
+            }
+            def.step(&mut state, Pose::new(&rows), Timestamp::from_micros(frame as u64 * 16_667)).unwrap();
+            let check = |mut out: [Affine; 2], sample| {
+                def.evaluate(&state, &mut out, sample).unwrap();
+                assert!(norm(sub(out[0].apply(joint), out[1].apply(joint))) < 1e-8);
+                assert!((norm(sub(out[1].apply(end), out[1].apply(joint))) - scale * ratio).abs() < 1e-8);
+            };
+            check(rows, Frame::Current);
+            if let Some(last) = previous {
+                check(last, Frame::Previous);
+            }
+            previous = Some(rows);
+        }
+    }
+}
+
+#[test]
+fn cloth_rejects_an_axis_lost_to_float_rounding() {
+    let mut b = segment(0);
+    b.joint = [1e6, 0.0, 0.0];
+    b.swing.tip = Some([1e6 + 0.01, 0.0, 0.0]);
+    let def = Cloth::new(legato::cloth::Config { bones: &[b], capsules: vec![], gravity: ZERO.into(), limits: LIMITS })
+        .unwrap();
+    assert_eq!(def.prepare_gpu(), Err(GpuError::Number));
 }

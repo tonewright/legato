@@ -6,6 +6,7 @@
 
 use super::ring::Hoop;
 use super::Bone;
+use crate::slot::enabled;
 use crate::collision::{Collider, DrapeError};
 use legato_math::{add, cross, dot, mat_mul, mat_vec, norm, scale, sub, unit, Affine, Mat3, Vec3};
 use legato_math::lanes::Four;
@@ -342,8 +343,11 @@ impl Laid {
         Ok(Laid { chains, links, walls, rounds, bones, points, meets, gives, lanes })
     }
 
-    pub(super) fn slots(&self) -> impl Iterator<Item = usize> + '_ {
-        self.links.iter().map(|link| link.slot)
+    pub(super) fn slots<'a>(&'a self, mask: Option<&'a [u64]>) -> impl Iterator<Item = usize> + 'a {
+        self.chains.iter().enumerate()
+            .filter(move |(i, _)| enabled(mask, *i))
+            .flat_map(move |(_, chain)| &self.links[chain.links.clone()])
+            .map(|link| link.slot)
     }
 
     pub(super) fn room(&self) -> Room {
@@ -382,11 +386,11 @@ impl Laid {
         Some(())
     }
 
-    pub(super) fn lay(&self, skin: &dyn Fn(usize) -> Affine, joints: &[Vec3], tips: &mut [Vec3], room: &mut Room) {
+    pub(super) fn lay(&self, mask: Option<&[u64]>, skin: &dyn Fn(usize) -> Affine, joints: &[Vec3], tips: &mut [Vec3], room: &mut Room) {
         let Room { moved, pushed: held, bases, poses, undone, masks } = room;
         poses.resize(self.links.len(), None);
-        for chain in &self.chains {
-            if self.pose_chain(chain, skin, poses).is_none() {
+        for (i, chain) in self.chains.iter().enumerate() {
+            if !enabled(mask, i) || self.pose_chain(chain, skin, poses).is_none() {
                 poses[chain.links.clone()].fill(None);
             }
         }

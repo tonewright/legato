@@ -93,6 +93,12 @@ struct Made {
     adds: Option<usize>,
 }
 
+/// Reusable parent transforms for one evaluation at a time. Contains no simulation history.
+#[derive(Debug)]
+pub struct Workspace {
+    moved: Vec<Moved>,
+}
+
 /// Motion history for one instance of a spring set.
 #[derive(Clone, Debug)]
 pub struct State {
@@ -215,19 +221,42 @@ impl Soft {
         State { id: self.id.clone(), time: None, bones: vec![Moving::default(); self.bones.len()] }
     }
 
-    /// Advance once at a monotonic timestamp. Repeated or older samples preserve history.
+    /// Advance once per instant. A repeated sample can initialize missing rows without integrating again.
     pub fn step<T: Slot>(&self, state: &mut State, pose: Pose<'_, T>, now: Timestamp) -> Result<Step, FrameError> {
         self.id.check(&state.id)?;
+        if pose.colliders.is_some() {
+            return Err(FrameError::UnsupportedPose);
+        }
         if let Some(rows) = pose.rows {
             if rows.len() < self.bones.len() {
                 return Err(FrameError::MissingRows);
             }
-        } else if let Some(slot) = self.slots().find(|&slot| slot >= pose.palette.len()) {
+        } else if let Some(slot) = self.input_slots().find(|&slot| slot >= pose.palette.len()) {
             return Err(FrameError::MissingSlot(slot));
         }
         let travel = pose.travel;
         if !travel.into_iter().all(f64::is_finite) {
             return Err(FrameError::InvalidTravel);
+        }
+        let row = |index: usize, slot: usize| {
+            pose.has(slot).then(|| match pose.rows {
+                Some(rows) => rows[index].affine(),
+                None => pose.palette[slot].affine(),
+            })
+        };
+        if state.time == Some(now) {
+            let mut result = Step::Unchanged;
+            for (index, (bone, history)) in self.bones.iter().zip(&mut state.bones).enumerate() {
+                if history.missing
+                    && let Some(skin) = row(index, bone.slot)
+                {
+                    history.tip = skin.apply(bone.tip);
+                    history.stood = Stood::Place;
+                    history.missing = false;
+                    result = Step::Filled;
+                }
+            }
+            return Ok(result);
         }
         let elapsed = match state.time {
             None => 0,
@@ -235,12 +264,6 @@ impl Soft {
                 Some(us) => us,
                 None => return Ok(Step::Unchanged),
             },
-        };
-        let row = |index: usize, slot: usize| {
-            pose.has(slot).then(|| match pose.rows {
-                Some(rows) => rows[index].affine(),
-                None => pose.palette[slot].affine(),
-            })
         };
         let tips = || self.bones.iter().enumerate().map(|(k, b)| row(k, b.slot).map(|skin| skin.apply(b.tip)));
         let jumped = |tip: Option<Vec3>, h: &Moving| {
@@ -295,20 +318,45 @@ impl Soft {
 
     /// Apply the requested history to the matching animated pose. Additive destinations receive deltas.
     pub fn evaluate<T: Slot>(&self, state: &State, palette: &mut [T], frame: Frame) -> Result<(), FrameError> {
+        const INLINE: usize = 32;
+        if self.bone_count() <= INLINE {
+            self.write(state, palette, frame, &mut [Moved::IDENTITY; INLINE])
+        } else {
+            self.evaluate_with_workspace(state, palette, frame, &mut self.create_workspace())
+        }
+    }
+
+    /// Allocate once per worker when evaluating a large definition repeatedly.
+    pub fn create_workspace(&self) -> Workspace {
+        Workspace { moved: vec![Moved::IDENTITY; self.bone_count()] }
+    }
+
+    /// Reuse storage across definitions. Only a larger definition can require growth.
+    pub fn evaluate_with_workspace<T: Slot>(
+        &self,
+        state: &State,
+        palette: &mut [T],
+        frame: Frame,
+        workspace: &mut Workspace,
+    ) -> Result<(), FrameError> {
+        if workspace.moved.len() < self.bone_count() {
+            workspace.moved.resize(self.bone_count(), Moved::IDENTITY);
+        }
+        self.write(state, palette, frame, &mut workspace.moved)
+    }
+
+    fn write<T: Slot>(
+        &self,
+        state: &State,
+        palette: &mut [T],
+        frame: Frame,
+        moved: &mut [Moved],
+    ) -> Result<(), FrameError> {
         self.id.check(&state.id)?;
-        if let Some(slot) = self.slots().chain(self.adds()).find(|&slot| slot >= palette.len()) {
+        if let Some(slot) = self.input_slots().chain(self.additive_slots()).find(|&slot| slot >= palette.len()) {
             return Err(FrameError::MissingSlot(slot));
         }
         let earlier = frame == Frame::Previous;
-        const INLINE: usize = 32;
-        let mut local = [Moved::IDENTITY; INLINE];
-        let mut large;
-        let moved: &mut [Moved] = if self.bones.len() <= INLINE {
-            &mut local
-        } else {
-            large = vec![Moved::IDENTITY; self.bones.len()];
-            &mut large
-        };
         for (k, (b, h)) in self.bones.iter().zip(&state.bones).enumerate() {
             let missing = if earlier { h.was_missing } else { h.missing };
             if missing {
@@ -355,17 +403,35 @@ impl Soft {
             }
             words.push(b.adds.map(slot_word).transpose()?.unwrap_or(SOFT_NONE));
         }
+        if !crate::gpu::soft::holds(&words, u32::MAX) {
+            return Err(GpuError::Number);
+        }
         Ok(Prepared { kernel: Kernel::Soft, words, state_words: self.bones.len() as u32 * KEPT_WORDS })
     }
 
-    /// The palette slot of each of its bones, in order.
-    fn slots(&self) -> impl Iterator<Item = usize> + '_ {
+    /// Number of compact input rows.
+    pub fn bone_count(&self) -> usize {
+        self.bones.len()
+    }
+
+    /// Source slots in definition order, including repeated additive sources.
+    pub fn input_slots(&self) -> impl Iterator<Item = usize> + '_ {
         self.bones.iter().map(|b| b.slot)
     }
 
-    /// The slots its bones add to, in order.
-    fn adds(&self) -> impl Iterator<Item = usize> + '_ {
+    /// Actual write destinations in definition order.
+    pub fn output_slots(&self) -> impl Iterator<Item = usize> + '_ {
+        self.bones.iter().map(|b| b.adds.unwrap_or(b.slot))
+    }
+
+    /// Destinations that receive deltas instead of complete transforms.
+    pub fn additive_slots(&self) -> impl Iterator<Item = usize> + '_ {
         self.bones.iter().filter_map(|b| b.adds)
+    }
+
+    /// Full palette length including additive destinations. None on index overflow.
+    pub fn required_slots(&self) -> Option<usize> {
+        crate::palette_size(self.input_slots().chain(self.additive_slots()))
     }
 }
 

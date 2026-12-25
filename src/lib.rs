@@ -36,6 +36,10 @@ mod api_examples {}
 pub use slot::{Pose, Slot};
 pub use time::Timestamp;
 
+fn palette_size(slots: impl Iterator<Item = usize>) -> Option<usize> {
+    slots.max().map_or(Some(0), |last| last.checked_add(1))
+}
+
 /// Reset thresholds in seconds and scene units.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Limits {
@@ -61,6 +65,8 @@ pub enum Frame {
 pub enum Step {
     New,
     Advanced,
+    /// A repeated spring sample supplied previously absent rows without advancing time.
+    Filled,
     Gap,
     Jump,
     Unchanged,

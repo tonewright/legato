@@ -6,7 +6,7 @@ The [shader sources](../shaders) are embedded in `legato::gpu::HEADERS` as inclu
 
 Use `Soft::prepare_gpu()` or `Cloth::prepare_gpu()` from the revision that supplies the headers. Both report a [`GpuError`](../src/gpu.rs) for an unsupported dispatch.
 
-**Layout change** — The cloth header now has 18 words. `CLOTH_DOWN` at word 15 holds three f32 values for the normalized fallback direction. Repack cached tables, clear instance history and recompile the matching headers together. [`gpu::cloth::holds`](../src/cloth/table.rs) checks the header offsets, fallback direction and slot bounds. Spring layout is unchanged.
+**Layout change** — The cloth header now has 18 words. `CLOTH_DOWN` at word 15 holds three f32 values for the normalized fallback direction. Repack cached tables, clear instance history and recompile the matching headers together. The [packed validators](../src/gpu/validation.rs) check both layouts. Use `gpu::soft::holds` for springs and `gpu::cloth::holds` for chains. Pass a slice starting at the table header and the available palette count. Trailing words are allowed. Spring layout is unchanged.
 
 Offsets in the tables are counted in 32-bit words. GPU times are wrapping microseconds. Use a distinct zero-initialized state range per instance, clear it on reassignment and order writes before subsequent reads. Allocate one group per set. Every lane in the group enters the kernel, including lanes with no bone.
 
@@ -22,6 +22,14 @@ Read `Prepared::kernel()` and `threads()` to select the entry point and group si
 Spring sets require 1–32 bones and a gap that fits in u32 microseconds. Cloth supports 1–128 bones, 64 capsules and 64 shared rows. Slots must be below `u32::MAX`. Articulated draping requires CPU evaluation. On preparation failure, keep the full definition on the CPU or partition independent groups. Packing rejects nonfinite f32 values and nonzero parameters that round to zero. Hosts must check their own per-frame palette conversions.
 
 Validate available palette, table and state storage before dispatch. The host chooses buffer layouts, resource transitions and fences. Supply `Timestamp::wrapping_micros()` to either shader and discard stale history after a clock discontinuity.
+
+## Frame parity
+
+For a spring that disappears, the shader keeps the prior displacement for the previous-frame pass. Supply the availability and animated rows of the requested frame via `soft_row`. Resubmitting the same instant can fill missing rows at rest. Existing rows must not integrate twice. The host tracks full timestamps and filters older samples before converting to the wrapping clock.
+
+Cloth uses the animated segment length for display, interpolating the previous and current lengths at each substep. Capsule radii use the largest basis length from the current transform. The CPU-only articulated mask has no effect on a compute dispatch.
+
+Include dropout, same-instant return, scaled chains, moving capsules and the previous-frame pass in adapter comparisons. Recompile both kernels with the frozen headers even if a cached table has the right size.
 
 ## Optional observations
 

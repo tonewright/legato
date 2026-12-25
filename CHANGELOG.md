@@ -2,6 +2,12 @@
 
 ## 0.2.0 — Unreleased
 
+- Freeze the [integration contract](API.md) and check the [source declarations](docs/api-0.2.0.txt) during verification.
+- Expose palette planning queries and reusable spring evaluation storage.
+- Preserve the previous spring sample on dropout and fill late rows once per timestamp on CPU and GPU.
+- Follow animated segment lengths and scaled capsule radii. Allow per-frame exclusion of stale articulated colliders.
+- Validate both packed tables after f32 conversion, including slot ownership, chain continuity and ring membership.
+
 - **Breaking Rust API**. Both solvers use configuration structs, `create_state`, `step`, `evaluate` and optional `prepare_gpu`. The [migration guide](API.md#migrating-from-01) lists removed entry points.
 - Use `Timestamp`, `Pose`, `Frame` and `Step` across both solvers. Reject mismatched definitions and incomplete frame inputs before mutation.
 - Use native indices for CPU simulation and check slot widths, capacity, reset interval and numeric packing during GPU preparation.

@@ -6,6 +6,9 @@
 from pathlib import Path
 import re
 import tomllib
+from difflib import unified_diff
+
+from api_surface import snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -32,7 +35,8 @@ def check_packages():
     require(root["dependencies"]["legato-math"]["path"] == "crates/legato-math", "math must be local")
     version = root["workspace"]["package"]["version"]
     require(root["dependencies"]["legato-math"]["version"] == version, "math version mismatch")
-    require("API.md" in root["package"]["include"] and (ROOT / "API.md").is_file(), "missing API guide")
+    for document in ("API.md", "docs/api-0.2.0.txt"):
+        require(document in root["package"]["include"] and (ROOT / document).is_file(), f"missing {document}")
     locked = manifest(ROOT / "Cargo.lock")["package"]
     require(sorted(p["name"] for p in locked) == ["legato", "legato-math"], "unexpected locked dependency")
     require(all(p["version"] == version for p in locked), "lockfile version mismatch")
@@ -50,7 +54,17 @@ def check_headers():
             require(include in files, f"missing {include} from {name}")
 
 
+def check_api():
+    contract = ROOT / "docs/api-0.2.0.txt"
+    expected = contract.read_text(encoding="utf-8")
+    actual = snapshot(ROOT)
+    if actual != expected:
+        delta = unified_diff(expected.splitlines(), actual.splitlines(), fromfile=contract.name, tofile="workspace", lineterm="")
+        raise SystemExit("Frozen API differs. Review API.md before changing the contract.\n" + "\n".join(delta))
+
+
 if __name__ == "__main__":
     check_packages()
     check_headers()
-    print("Local package graph and shader includes verified.")
+    check_api()
+    print("Local package graph, shader includes and frozen API declarations verified.")

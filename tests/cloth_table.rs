@@ -82,6 +82,16 @@ fn a_cloth_table_naming_a_slot_bone_chain_or_row_it_does_not_hold_is_refused() {
     );
     let bone = |k: u32| table::CLOTH_HEADER + table::CLOTH_BONE_WORDS + k;
     for (word, value) in [
+        (table::CLOTH_TICK, 0),
+        (table::CLOTH_MOST, 0),
+        (table::CLOTH_GAP, table::CLOTH_LONGEST_GAP + 1),
+        (table::CLOTH_JUMP, f32::NAN.to_bits()),
+        (bone(table::BONE_ROOT), 1),
+        (bone(table::BONE_LENGTH), 0),
+        (bone(table::BONE_SLOT), h(table::CLOTH_HEADER + table::BONE_SLOT)),
+        (table::CLOTH_HEADER + table::BONE_ROW, table::CLOTH_NONE),
+        (h(table::CLOTH_CAPSULE_AT) + table::CAPSULE_RADIUS, 0),
+        (h(table::CLOTH_ROW_AT) + table::ROW_AT, 0),
         (table::CLOTH_BONES, 0),
         (table::CLOTH_BONES, table::MOST_BONES + 1),
         (table::CLOTH_CHAINS, h(table::CLOTH_CHAINS) - 1),

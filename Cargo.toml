@@ -19,7 +19,7 @@ repository.workspace = true
 publish = false
 readme = "README.md"
 description = "Secondary motion for skeletons, spring chains and cloth"
-include = ["src/**/*.rs", "shaders/*.hlsli", "tests/**/*.rs", "examples/*.rs", "docs/*.md", "docs/*.svg", "docs/data/*.csv", "API.md", "README.md", "LICENSE", "Cargo.toml", "Cargo.lock"]
+include = ["src/**/*.rs", "shaders/*.hlsli", "tests/**/*.rs", "examples/*.rs", "docs/*.md", "docs/api-0.2.0.txt", "docs/*.svg", "docs/data/*.csv", "API.md", "README.md", "LICENSE", "Cargo.toml", "Cargo.lock"]
 
 [dependencies]
 legato-math = { path = "crates/legato-math", version = "0.2.0" }

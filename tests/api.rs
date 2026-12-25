@@ -164,3 +164,94 @@ fn masking_preserves_the_previous_sample_and_resets_the_returning_spring() {
     assert_eq!(evaluate(&state, Frame::Previous), zero);
     assert_eq!(evaluate(&state, Frame::Current), zero);
 }
+
+#[test]
+fn metadata_describes_compact_rows_and_real_destinations() {
+    let bones = [soft::Bone { adds: Some(8), ..bone(3) }, soft::Bone { adds: Some(2), ..bone(3) }, bone(4)];
+    let def = soft::Soft::new(soft::Config { bones: &bones, limits: LIMITS }).unwrap();
+    assert_eq!(def.bone_count(), 3);
+    assert_eq!(def.input_slots().collect::<Vec<_>>(), [3, 3, 4]);
+    assert_eq!(def.output_slots().collect::<Vec<_>>(), [8, 2, 4]);
+    assert_eq!(def.additive_slots().collect::<Vec<_>>(), [8, 2]);
+    assert_eq!(def.required_slots(), Some(9));
+    let huge = soft::Soft::new(soft::Config { bones: &[bone(usize::MAX)], limits: LIMITS }).unwrap();
+    assert_eq!(huge.required_slots(), None);
+    let empty = soft::Soft::new(soft::Config { bones: &[], limits: LIMITS }).unwrap();
+    assert_eq!(empty.required_slots(), Some(0));
+    assert_eq!(chain().bone_count(), 1);
+    assert_eq!(chain().output_slots().collect::<Vec<_>>(), [1]);
+    assert_eq!(chain().required_slots(), Some(2));
+}
+
+#[test]
+fn late_rows_fill_once_and_preserve_both_frames_of_the_other_spring() {
+    let def = soft::Soft::new(soft::Config { bones: &[bone(0), bone(1)], limits: LIMITS }).unwrap();
+    let mut state = def.create_state();
+    let t = Timestamp::from_micros;
+    let mut input = REST;
+    for (us, x) in [(0, 0.0), (10_000, 0.01), (20_000, 0.01)] {
+        for row in &mut input {
+            row.t[0] = x;
+        }
+        def.step(&mut state, Pose::new(&input), t(us)).unwrap();
+    }
+    let evaluate = |s: &soft::State, frame| {
+        let mut out = input;
+        def.evaluate(s, &mut out, frame).unwrap();
+        out
+    };
+    let before = evaluate(&state, Frame::Current);
+    assert_ne!(before[1], input[1]);
+    let partial = Pose::new(&input).with_mask(&[1]);
+    assert_eq!(def.step(&mut state, partial, t(30_000)), Ok(Step::Advanced));
+    let first = evaluate(&state, Frame::Current);
+    assert_eq!(def.step(&mut state, partial, t(30_000)), Ok(Step::Unchanged));
+    assert_eq!(def.step(&mut state, Pose::new(&input), t(29_999)), Ok(Step::Unchanged));
+    assert_eq!(def.step(&mut state, Pose::new(&input), t(30_000)), Ok(Step::Filled));
+    assert_eq!(def.step(&mut state, Pose::new(&input), t(30_000)), Ok(Step::Unchanged));
+    assert_eq!(evaluate(&state, Frame::Previous), before);
+    assert_eq!(evaluate(&state, Frame::Current), first);
+    assert_eq!(
+        def.step(&mut state, Pose::new(&input).with_active_colliders(&[]), t(40_000)),
+        Err(FrameError::UnsupportedPose)
+    );
+}
+
+#[test]
+fn packed_springs_reject_invalid_geometry_parameters_and_ownership() {
+    use gpu::soft as layout;
+    let mut b = bone(0);
+    b.spring.as_mut().unwrap().stretch = 0.99999999;
+    let mut flat = bone(0);
+    flat.joint = [1e6, 0.0, 0.0];
+    flat.tip = [1e6 + 0.01, 0.0, 0.0];
+    for invalid in [b, flat] {
+        let def = soft::Soft::new(soft::Config { bones: &[invalid], limits: LIMITS }).unwrap();
+        assert_eq!(def.prepare_gpu(), Err(gpu::GpuError::Number));
+    }
+    let bones = [soft::Bone { adds: Some(2), ..bone(0) }, bone(1)];
+    let def = soft::Soft::new(soft::Config { bones: &bones, limits: LIMITS }).unwrap();
+    let packed = def.prepare_gpu().unwrap();
+    let words = packed.words();
+    assert!(layout::holds(words, 3));
+    assert!(!layout::holds(words, 2));
+    for n in 0..words.len() {
+        assert!(!layout::holds(&words[..n], 3));
+    }
+    let first = layout::SOFT_HEADER;
+    let second = first + layout::SOFT_BONE_WORDS;
+    for (offset, bad) in [
+        (layout::SOFT_GAP, 0),
+        (layout::SOFT_BONES, u32::MAX),
+        (first + layout::BONE_ADDS, 1),
+        (first + layout::BONE_AFTER, 0),
+        (first + layout::BONE_LIMIT, f32::NAN.to_bits()),
+        (first + layout::BONE_STRETCH, 1f32.to_bits()),
+        (second + layout::BONE_SLOT, 0),
+        (second + layout::BONE_ADDS, 2),
+    ] {
+        let mut broken = words.to_vec();
+        broken[offset as usize] = bad;
+        assert!(!layout::holds(&broken, 3), "offset {offset}");
+    }
+}

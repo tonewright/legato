@@ -11,13 +11,14 @@ pub struct Pose<'a, T: Slot> {
     pub(crate) palette: &'a [T],
     pub(crate) rows: Option<&'a [T]>,
     pub(crate) mask: Option<&'a [u64]>,
+    pub(crate) colliders: Option<&'a [u64]>,
     pub(crate) travel: [f64; 3],
 }
 
 impl<'a, T: Slot> Pose<'a, T> {
     /// Start with all slots present and no additional root displacement.
     pub fn new(palette: &'a [T]) -> Self {
-        Self { palette, rows: None, mask: None, travel: [0.0; 3] }
+        Self { palette, rows: None, mask: None, colliders: None, travel: [0.0; 3] }
     }
 
     /// Supply compact bone transforms in definition order. Collision slots still use the palette.
@@ -32,6 +33,13 @@ impl<'a, T: Slot> Pose<'a, T> {
         self
     }
 
+    /// Articulated cloth colliders by definition index. A missing bit disables the whole chain.
+    /// Simple capsule contacts remain active.
+    pub fn with_active_colliders(mut self, bits: &'a [u64]) -> Self {
+        self.colliders = Some(bits);
+        self
+    }
+
     /// Spring root displacement since the previous frame, only when absent from the pose.
     pub fn with_travel(mut self, travel: [f64; 3]) -> Self {
         self.travel = travel;
@@ -39,8 +47,12 @@ impl<'a, T: Slot> Pose<'a, T> {
     }
 
     pub(crate) fn has(&self, slot: usize) -> bool {
-        self.mask.is_none_or(|bits| bits.get(slot / 64).is_some_and(|w| w >> (slot % 64) & 1 != 0))
+        enabled(self.mask, slot)
     }
+}
+
+pub(crate) fn enabled(mask: Option<&[u64]>, index: usize) -> bool {
+    mask.is_none_or(|bits| bits.get(index / 64).is_some_and(|w| w >> (index % 64) & 1 != 0))
 }
 
 /// One slot of a palette as a program reads and writes it.

@@ -357,6 +357,19 @@ fn collapsed_targets_use_the_configured_direction_in_zero_gravity() {
     let gravity = super::Gravity::with_down([0.0; 3], [0.0, -2.0, 0.0]).unwrap();
     let b = Hung { slot: 0, after: None, joint: [0.0; 3], swing: swing(Some([0.0, 0.0, -1.0])) };
     let cloth = Cloth::new(crate::cloth::Config { bones: &[b], capsules: vec![], gravity, limits: LIMITS }).unwrap();
-    let (tip, aim, way) = cloth.held(&cloth.bones[0], b.joint, b.joint, b.joint, &[]);
+    let (tip, aim, way) = cloth.held(&cloth.bones[0], b.joint, b.joint, b.joint, 0.0, &[]);
     assert_eq!([tip, aim, way], [[0.0, -1.0, 0.0]; 3]);
+}
+
+#[test]
+fn capsule_radius_uses_the_largest_transformed_axis() {
+    let c = Capsule { slot: 1, from: [0.0; 3], to: [0.0, 0.0, 1.0], radius: 0.25 };
+    let def = chain(vec![c], [0.0; 3]);
+    let mut state = def.create_state();
+    let mut rows = [Affine::IDENTITY; 4];
+    for (us, axes, expected) in [(0, [2.0; 3], 0.5), (10_000, [1.0, 4.0, 0.5], 1.0)] {
+        rows[1].m = [[axes[0], 0.0, 0.0], [0.0, 0.0, -axes[2]], [0.0, axes[1], 0.0]];
+        def.step(&mut state, Pose::new(&rows), Timestamp::from_micros(us)).unwrap();
+        assert_eq!(state.was.capsules[0].2, expected);
+    }
 }

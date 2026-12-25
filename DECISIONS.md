@@ -14,3 +14,6 @@
 | [Use one lifecycle for both solvers](API.md) | Public API | Keep configuration and state types specific to the solver. Share frame inputs, clock, step outcomes and evaluation rules. |
 | [Bind state to immutable definitions](tests/api.rs) | History | A private identity shared by definition clones detects accidental reuse across rigs with the same dimensions. |
 | [Keep response and timing separate](src/presets.rs) | Tuning | Callers can compare the two impulse responses with identical timing and limits. Rig mapping and acceptance remain with the host. |
+| [Freeze the 0.2.0 contract](API.md) | Public API | Expose read-only slot planning and reusable evaluation storage while keeping numerical state private. Track source declarations alongside tests. |
+| [Preserve motion across partial samples](docs/GPU.md) | Both backends | A late spring row initializes once. Missing rows keep the previous displacement for one frame. |
+| [Use animated lengths and explicit contact selection](docs/SIMULATION.md) | Cloth | Scaled joints stay connected. Hosts can exclude stale articulated transforms independently of the rig or coordinate convention. |

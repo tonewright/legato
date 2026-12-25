@@ -4,6 +4,8 @@
 //! HLSL source files with flat, relative includes. Bind storage in the consuming shader.
 //! Each entry uses a separate compilation unit. See the GPU contract in the repository.
 
+mod validation;
+
 /// The include name and contents of every file needed by the two solver kernels.
 pub const HEADERS: &[(&str, &str)] = &[
     ("drive_math.hlsli", include_str!("../shaders/drive_math.hlsli")),
@@ -26,7 +28,7 @@ pub enum GpuError {
     Rows,
     /// The slot cannot be named by a 32-bit palette count.
     Slot(usize),
-    /// A numeric parameter overflows or rounds to zero in the packed representation.
+    /// A numeric parameter or segment loses validity in the packed representation.
     Number,
     /// The reset interval exceeds the GPU clock range.
     Gap,
@@ -85,6 +87,8 @@ impl Prepared {
 
 /// Spring layout shared with the shader.
 pub mod soft {
+    pub use super::validation::soft_holds as holds;
+
     layout! {
         SOFT_BONES = 0;
         SOFT_GAP = 1;
@@ -116,7 +120,7 @@ pub mod soft {
 
 /// Cloth layout and validation shared with the shader.
 pub mod cloth {
-    pub use crate::cloth::table::holds;
+    pub use super::validation::cloth_holds as holds;
 
     layout! {
         CLOTH_BONES = 0;

@@ -1,0 +1,501 @@
+src/cloth.rs
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Swing
+pub stiff: f64,
+pub damp: f64,
+pub cone: f64,
+pub tip: Option<Vec3>,
+pub ring: Option<Ring>,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ring
+pub id: u32,
+pub const LONGEST_GAP: f64 = 0.25;
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Gravity
+impl Gravity  pub fn earth(up: Vec3, metres_per_unit: f64) -> Option<Self>
+impl Gravity  pub fn with_down(acceleration: Vec3, down: Vec3) -> Option<Self>
+impl From<Vec3> for Gravity
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hung
+pub slot: usize,
+pub after: Option<usize>,
+pub joint: Vec3,
+pub swing: Swing,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConfigError { AfterLater { bone: usize, }, NoTip { bone: usize, }, TipInside { bone: usize, }, Branch { bone: usize, }, OnCloth { capsule: usize, }, Duplicate { bone: usize, }, InvalidLimits, InvalidGravity, InvalidCapsule { capsule: usize, }, InvalidSwing { bone: usize, }, }
+impl ConfigError  pub fn bone(&self) -> Option<usize>
+#[derive(Clone, Debug)]
+pub struct Config<'a>
+pub bones: &'a [Hung],
+pub capsules: Vec<Capsule>,
+pub gravity: Gravity,
+pub limits: Limits,
+#[derive(Clone, Debug)]
+pub struct Cloth
+#[derive(Clone, Debug)]
+pub struct State
+impl State  pub fn set_drapes(&mut self, enabled: bool)
+impl Cloth  pub fn new(config: Config<'_>) -> Result<Self, ConfigError>
+impl Cloth  pub fn with_drape(mut self, colliders: &[Collider], roots: &[usize]) -> Result<Self, DrapeError>
+impl Cloth  pub fn has_drape(&self) -> bool
+impl Cloth  pub fn bone_count(&self) -> usize
+impl Cloth  pub fn input_slots(&self) -> impl Iterator<Item = usize> + '_
+impl Cloth  pub fn output_slots(&self) -> impl Iterator<Item = usize> + '_
+impl Cloth  pub fn required_slots(&self) -> Option<usize>
+impl Cloth  pub fn create_state(&self) -> State
+impl Cloth  pub fn step<T: Slot>(&self, state: &mut State, pose: Pose<'_, T>, now: Timestamp) -> Result<Step, FrameError>
+impl Cloth  pub fn evaluate<T: Slot>(&self, state: &State, out: &mut [T], frame: Frame) -> Result<(), FrameError>
+
+src/cloth/table.rs
+impl Cloth  pub fn prepare_gpu(&self) -> Result<Prepared, GpuError>
+
+src/collision.rs
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Capsule
+pub slot: usize,
+pub from: Vec3,
+pub to: Vec3,
+pub radius: f64,
+#[derive(Clone, Debug, PartialEq)]
+pub struct Collider
+pub slots: Vec<usize>,
+pub at: Vec<Vec3>,
+pub radii: Vec<f64>,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DrapeError { Empty, InvalidRoot(usize), InvalidCollider(usize), NoContacts, TooLarge, }
+
+src/diagnostics.rs
+pub fn exaggerated() -> Spring
+pub fn isolate(bones: &mut [Bone], index: usize) -> bool
+#[derive(Clone, Debug)]
+pub struct Probe
+impl Probe  pub fn new(threshold: f64) -> Option<Self>
+impl Probe  pub fn observe(&mut self, time: Timestamp, animated: Vec3, simulated: Vec3) -> bool
+impl Probe  pub fn samples(&self) -> u64
+impl Probe  pub fn peak(&self) -> Option<(Timestamp, f64)>
+impl Probe  pub fn last_above(&self) -> Option<Timestamp>
+
+src/fit.rs
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Seen
+pub at: Vec3,
+pub dominant: Option<usize>,
+pub on_chain: bool,
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fitted
+pub tip: Vec3,
+pub swings: Vec<(f64, f64)>,
+pub capsules: Vec<Capsule>,
+pub fn cone(rows: usize, length: f64, width: Option<f64>) -> f64
+pub fn fit(joints: &[Vec3], slots: &[usize], seen: &[Seen], gravity: impl Into<Gravity>) -> Option<Fitted>
+
+src/gpu.rs
+drive_math.hlsli
+soft_table.hlsli
+soft_step.hlsli
+cloth_table.hlsli
+cloth_step.hlsli
+pub const HEADERS: &[(&str, &str)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GpuError { Empty, Bones, Capsules, Rows, Slot(usize), Number, Gap, Drape, }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kernel { Soft, Cloth, }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Prepared
+impl Prepared  pub fn kernel(&self) -> Kernel
+impl Prepared  pub fn words(&self) -> &[u32]
+impl Prepared  pub fn state_words(&self) -> u32
+impl Prepared  pub fn threads(&self) -> u32
+pub mod soft
+pub use super::validation::soft_holds as holds;
+SOFT_BONES = 0;
+SOFT_GAP = 1;
+SOFT_JUMP = 2;
+SOFT_HEADER = 3;
+BONE_SLOT = 0;
+BONE_AFTER = 1;
+BONE_JOINT = 2;
+BONE_TIP = 5;
+BONE_DECAY = 8;
+BONE_BEAT = 9;
+BONE_LIMIT = 10;
+BONE_STRETCH = 11;
+BONE_ADDS = 12;
+SOFT_BONE_WORDS = 13;
+KEPT_WAY = 0;
+KEPT_SPEED = 3;
+KEPT_BEFORE = 6;
+KEPT_TIP = 9;
+KEPT_GOES = 12;
+KEPT_STOOD = 15;
+KEPT_TIME = 16;
+KEPT_WORDS = 17;
+SOFT_NONE = u32::MAX;
+MOST_BONES = 32;
+STEP_PARTS = 2;
+pub mod cloth
+pub use super::validation::cloth_holds as holds;
+CLOTH_BONES = 0;
+CLOTH_CHAINS = 1;
+CLOTH_CAPSULES = 2;
+CLOTH_ROWS = 3;
+CLOTH_CHAIN_AT = 4;
+CLOTH_CAPSULE_AT = 5;
+CLOTH_ROW_AT = 6;
+CLOTH_GAP = 7;
+CLOTH_JUMP = 8;
+CLOTH_GRAVITY = 9;
+CLOTH_TICK = 12;
+CLOTH_MOST = 13;
+CLOTH_OWN = 14;
+CLOTH_DOWN = 15;
+CLOTH_HEADER = 18;
+BONE_SLOT = 0;
+BONE_ROW = 1;
+BONE_JOINT = 2;
+BONE_TIP = 5;
+BONE_LENGTH = 8;
+BONE_OMEGA = 9;
+BONE_DAMP = 10;
+BONE_WIDE = 11;
+BONE_ALONG = 12;
+BONE_SPRING = 13;
+BONE_ROOT = 18;
+CLOTH_BONE_WORDS = 19;
+CHAIN_FIRST = 0;
+CHAIN_COUNT = 1;
+CHAIN_WORDS = 2;
+CAPSULE_SLOT = 0;
+CAPSULE_FROM = 1;
+CAPSULE_TO = 4;
+CAPSULE_RADIUS = 7;
+CAPSULE_WORDS = 8;
+ROW_AT = 0;
+ROW_COUNT = 1;
+RING_ROW_WORDS = 2;
+KEPT_STOOD = 0;
+KEPT_TIME = 1;
+KEPT_OWED = 2;
+KEPT_ORIGIN = 3;
+KEPT_HEADER = 6;
+KEPT_TIP = 0;
+KEPT_SPEED = 3;
+KEPT_SHARE = 6;
+KEPT_AIM = 9;
+KEPT_TARGET = 12;
+KEPT_TURN = 15;
+KEPT_JOINT = 24;
+KEPT_DRIVEN = 27;
+KEPT_PULL = 30;
+KEPT_SHOWN = 33;
+KEPT_BEFORE = 36;
+KEPT_BONE_WORDS = 39;
+KEPT_CAPSULE_WORDS = 6;
+CLOTH_NONE = u32::MAX;
+MOST_BONES = 128;
+MOST_CAPSULES = 64;
+MOST_ROWS = 64;
+CLOTH_UNITS = 3;
+CLOTH_LONGEST_GAP = (crate::cloth::LONGEST_GAP * 1e6) as u32;
+
+src/gpu/validation.rs
+pub fn soft_holds(words: &[u32], slots: u32) -> bool
+pub fn cloth_holds(words: &[u32], slots: u32) -> bool
+
+src/lib.rs
+pub const LAYOUT: &[(&str, u32)] = &[$((stringify!($name), $name)),*];
+pub mod cloth;
+pub mod collision;
+pub mod diagnostics;
+pub mod fit;
+pub mod gpu;
+pub mod presets;
+pub mod soft;
+pub mod math
+pub use legato_math::{Affine, IDENTITY3, Mat3, Quat, Vec3, add, dot, norm, scale, sub, unit};
+pub use slot::{Pose, Slot};
+pub use time::Timestamp;
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Limits
+pub gap: f64,
+pub jump: f64,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Frame { Current, Previous, }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step { New, Advanced, Filled, Gap, Jump, Unchanged, }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrameError { WrongDefinition, MissingSlot(usize), MissingRows, UnsupportedPose, InvalidTravel, }
+impl_error!(FrameError, soft::ConfigError, cloth::ConfigError, collision::DrapeError, gpu::GpuError);
+
+src/presets.rs
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Preset { Firm, Soft, Elastic, Heavy, }
+impl Preset  pub fn spring(self, response: SpringResponse) -> Spring
+
+src/slot.rs
+#[derive(Clone, Copy, Debug)]
+pub struct Pose<'a, T: Slot>
+impl<'a, T: Slot> Pose<'a, T>  pub fn new(palette: &'a [T]) -> Self
+impl<'a, T: Slot> Pose<'a, T>  pub fn with_rows(mut self, rows: &'a [T]) -> Self
+impl<'a, T: Slot> Pose<'a, T>  pub fn with_mask(mut self, bits: &'a [u64]) -> Self
+impl<'a, T: Slot> Pose<'a, T>  pub fn with_active_colliders(mut self, bits: &'a [u64]) -> Self
+impl<'a, T: Slot> Pose<'a, T>  pub fn with_travel(mut self, travel: [f64; 3]) -> Self
+pub trait Slot: Copy { fn affine(&self) -> Affine; fn of(to: Affine) -> Self; }
+impl Slot for [f32; 12]
+impl Slot for Affine
+
+src/soft.rs
+#[derive(Clone, Copy, Debug)]
+pub struct Config<'a>
+pub bones: &'a [Bone],
+pub limits: Limits,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpringResponse { Classic, Directional, }
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spring
+pub response: SpringResponse,
+pub swing: f64,
+pub settle: f64,
+pub limit: f64,
+pub stretch: f64,
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bone
+pub slot: usize,
+pub after: Option<usize>,
+pub joint: Vec3,
+pub tip: Vec3,
+pub spring: Option<Spring>,
+pub adds: Option<usize>,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConfigError { AfterLater { bone: usize }, NoTip { bone: usize }, NoSpring { bone: usize }, Conflict { slot: usize }, InvalidLimits, }
+#[derive(Clone, Debug)]
+pub struct Soft
+#[derive(Debug)]
+pub struct Workspace
+#[derive(Clone, Debug)]
+pub struct State
+impl Soft  pub fn new(config: Config<'_>) -> Result<Self, ConfigError>
+impl Soft  pub fn create_state(&self) -> State
+impl Soft  pub fn step<T: Slot>(&self, state: &mut State, pose: Pose<'_, T>, now: Timestamp) -> Result<Step, FrameError>
+impl Soft  pub fn evaluate<T: Slot>(&self, state: &State, palette: &mut [T], frame: Frame) -> Result<(), FrameError>
+impl Soft  pub fn create_workspace(&self) -> Workspace
+impl Soft  pub fn evaluate_with_workspace<T: Slot>( &self, state: &State, palette: &mut [T], frame: Frame, workspace: &mut Workspace, ) -> Result<(), FrameError>
+impl Soft  pub fn prepare_gpu(&self) -> Result<Prepared, GpuError>
+impl Soft  pub fn bone_count(&self) -> usize
+impl Soft  pub fn input_slots(&self) -> impl Iterator<Item = usize> + '_
+impl Soft  pub fn output_slots(&self) -> impl Iterator<Item = usize> + '_
+impl Soft  pub fn additive_slots(&self) -> impl Iterator<Item = usize> + '_
+impl Soft  pub fn required_slots(&self) -> Option<usize>
+
+src/time.rs
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Timestamp(u64);
+impl Timestamp  pub const fn from_micros(micros: u64) -> Self
+impl Timestamp  pub fn from_seconds(seconds: f64) -> Option<Self>
+impl Timestamp  pub fn from_duration(elapsed: Duration) -> Option<Self>
+impl Timestamp  pub const fn as_micros(self) -> u64
+impl Timestamp  pub const fn wrapping_micros(self) -> u32
+
+crates/legato-math/src/affine.rs
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Affine
+pub m: Mat3,
+pub t: Vec3,
+impl Affine  pub const IDENTITY: Affine = Affine { m: IDENTITY3, t: [0.0; 3] };
+impl Affine  pub fn from_rows(rows: &[[f32; 4]; 3]) -> Affine
+impl Affine  pub fn rows(&self) -> [[f32; 4]; 3]
+impl Affine  pub fn apply(&self, p: Vec3) -> Vec3
+impl Affine  pub fn then_after(&self, other: &Affine) -> Affine
+impl Affine  pub fn posed(turn: Quat, to: Vec3, scale: Vec3) -> Affine
+impl Affine  pub fn about(m: Mat3, pivot: Vec3, to: Vec3) -> Affine
+impl Affine  pub fn scaled(factor: f64, about: Vec3) -> Affine
+impl Affine  pub fn inverse(&self) -> Option<Affine>
+
+crates/legato-math/src/eigen.rs
+pub fn largest_eigenvalue(a: &Mat3) -> f64
+pub fn symmetric_eigen(a: &Mat3) -> ([f64; 3], [Vec3; 3])
+
+crates/legato-math/src/lanes.rs
+#[derive(Clone, Copy, Debug)]
+#[repr(transparent)]
+pub struct Four(Held);
+Add add _mm_add_ps +;
+Sub sub _mm_sub_ps -;
+Mul mul _mm_mul_ps *;
+Div div _mm_div_ps /;
+impl Four  pub const ZERO: Four = Four::of([0.0; 4]);
+impl Four  pub const fn of(each: [f32; 4]) -> Four
+impl Four  pub const fn all(one: f32) -> Four
+impl Four  pub const fn each(self) -> [f32; 4]
+impl Four  pub fn sqrt(self) -> Four
+impl Four  pub fn max(self, by: Four) -> Four
+impl Four  pub fn over(self, of: Four, least: f32) -> Four
+impl Four  pub fn below(self, most: Four) -> u32
+impl Four  pub fn sum(self) -> f32
+
+crates/legato-math/src/lib.rs
+pub type Vec3 = [f64; 3];
+pub type Mat3 = [[f64; 3]; 3];
+pub const IDENTITY3: Mat3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+pub fn add(a: [$real; 3], b: [$real; 3]) -> [$real; 3]
+pub fn sub(a: [$real; 3], b: [$real; 3]) -> [$real; 3]
+pub fn scale(a: [$real; 3], s: $real) -> [$real; 3]
+pub fn dot(a: [$real; 3], b: [$real; 3]) -> $real
+pub fn cross(a: [$real; 3], b: [$real; 3]) -> [$real; 3]
+pub fn point_key(a: [$real; 3]) -> [$bits; 3]
+pub fn norm(a: [$real; 3]) -> $real
+pub fn unit(a: [$real; 3]) -> Option<[$real; 3]>
+vectors!(f64, u64);
+pub mod single
+vectors!(f32, u32);
+pub fn lerp(a: Vec3, b: Vec3, t: f64) -> Vec3
+pub fn reflect(v: Vec3, normal: Vec3) -> Vec3
+pub fn reflection(normal: Vec3) -> Mat3
+pub fn mat_vec(m: &Mat3, v: Vec3) -> Vec3
+pub fn mat_mul(a: &Mat3, b: &Mat3) -> Mat3
+pub fn transpose(m: &Mat3) -> Mat3
+pub fn inverse(m: &Mat3) -> Option<Mat3>
+pub fn orthonormal(m: &Mat3) -> Option<Mat3>
+pub fn column(m: &Mat3, c: usize) -> Vec3
+pub fn from_columns(x: Vec3, y: Vec3, z: Vec3) -> Mat3
+pub fn spin(m: &Mat3) -> Vec3
+pub mod lanes;
+pub use affine::Affine;
+pub use eigen::{largest_eigenvalue, symmetric_eigen};
+pub use near::{closest, on_segment};
+pub use turn::*;
+
+crates/legato-math/src/near.rs
+pub fn on_segment(a: Vec3, z: Vec3, p: Vec3) -> Vec3
+pub fn closest(p: Vec3, t: [Vec3; 3]) -> (Vec3, [f64; 3])
+
+crates/legato-math/src/turn.rs
+pub type Quat = [f64; 4];
+pub const NO_TURN: Quat = [1.0, 0.0, 0.0, 0.0];
+pub fn mul(a: Quat, b: Quat) -> Quat
+pub fn conjugate(q: Quat) -> Quat
+pub fn normalised(q: Quat) -> Quat
+pub fn to_matrix(q: Quat) -> Mat3
+pub fn from_matrix(m: &Mat3) -> Quat
+pub fn nearest(m: &Mat3) -> Option<Mat3>
+pub fn around(axis: Vec3, angle: f64) -> Quat
+pub fn between(a: Vec3, b: Vec3) -> Quat
+pub fn turning(a: Vec3, b: Vec3) -> Mat3
+pub fn slerp(a: Quat, b: Quat, t: f64) -> Quat
+pub fn twist(q: Quat, axis: Vec3) -> Quat
+pub fn swing(q: Quat, axis: Vec3) -> Quat
+pub fn fitted(from: &[Vec3], to: &[Vec3]) -> Option<Mat3>
+
+shaders/cloth_step.hlsli
+uint cw(uint word);
+float3 cvec(uint word);
+float3 kept(uint word);
+void keep(uint word, float3 v);
+float3 row_t(uint slot);
+Affine row_of(uint slot, float3 origin);
+uint cloth_state(uint word);
+void cloth_clock(uint stood, uint now, uint owed);
+void cloth_put(uint slot, float3x3 m, float3 t);
+void cloth_swing(uint lane, uint now, uint rows, bool advance, bool earlier)
+
+shaders/soft_step.hlsli
+uint soft_word(uint word);
+uint3 soft_words3(uint word);
+uint soft_kept(uint word);
+uint3 soft_kept3(uint word);
+void soft_keep(uint word, uint v);
+void soft_keep3(uint word, uint3 v);
+bool soft_row(uint slot, out Affine skin);
+void soft_put(uint lane, uint slot, float3x3 m, float3 t);
+void soft_swing(uint lane, uint now, bool steps, bool earlier, bool fresh, float3 travel)
+
+shaders/cloth_table.hlsli
+static const uint CLOTH_BONES = 0u;
+static const uint CLOTH_CHAINS = 1u;
+static const uint CLOTH_CAPSULES = 2u;
+static const uint CLOTH_ROWS = 3u;
+static const uint CLOTH_CHAIN_AT = 4u;
+static const uint CLOTH_CAPSULE_AT = 5u;
+static const uint CLOTH_ROW_AT = 6u;
+static const uint CLOTH_GAP = 7u;
+static const uint CLOTH_JUMP = 8u;
+static const uint CLOTH_GRAVITY = 9u;
+static const uint CLOTH_TICK = 12u;
+static const uint CLOTH_MOST = 13u;
+static const uint CLOTH_OWN = 14u;
+static const uint CLOTH_DOWN = 15u;
+static const uint CLOTH_HEADER = 18u;
+static const uint BONE_SLOT = 0u;
+static const uint BONE_ROW = 1u;
+static const uint BONE_JOINT = 2u;
+static const uint BONE_TIP = 5u;
+static const uint BONE_LENGTH = 8u;
+static const uint BONE_OMEGA = 9u;
+static const uint BONE_DAMP = 10u;
+static const uint BONE_WIDE = 11u;
+static const uint BONE_ALONG = 12u;
+static const uint BONE_SPRING = 13u;
+static const uint BONE_ROOT = 18u;
+static const uint CLOTH_BONE_WORDS = 19u;
+static const uint CHAIN_FIRST = 0u;
+static const uint CHAIN_COUNT = 1u;
+static const uint CHAIN_WORDS = 2u;
+static const uint CAPSULE_SLOT = 0u;
+static const uint CAPSULE_FROM = 1u;
+static const uint CAPSULE_TO = 4u;
+static const uint CAPSULE_RADIUS = 7u;
+static const uint CAPSULE_WORDS = 8u;
+static const uint ROW_AT = 0u;
+static const uint ROW_COUNT = 1u;
+static const uint RING_ROW_WORDS = 2u;
+static const uint KEPT_STOOD = 0u;
+static const uint KEPT_TIME = 1u;
+static const uint KEPT_OWED = 2u;
+static const uint KEPT_ORIGIN = 3u;
+static const uint KEPT_HEADER = 6u;
+static const uint KEPT_TIP = 0u;
+static const uint KEPT_SPEED = 3u;
+static const uint KEPT_SHARE = 6u;
+static const uint KEPT_AIM = 9u;
+static const uint KEPT_TARGET = 12u;
+static const uint KEPT_TURN = 15u;
+static const uint KEPT_JOINT = 24u;
+static const uint KEPT_DRIVEN = 27u;
+static const uint KEPT_PULL = 30u;
+static const uint KEPT_SHOWN = 33u;
+static const uint KEPT_BEFORE = 36u;
+static const uint KEPT_BONE_WORDS = 39u;
+static const uint KEPT_CAPSULE_WORDS = 6u;
+static const uint CLOTH_NONE = 4294967295u;
+static const uint MOST_BONES = 128u;
+static const uint MOST_CAPSULES = 64u;
+static const uint MOST_ROWS = 64u;
+static const uint CLOTH_UNITS = 3u;
+static const uint CLOTH_LONGEST_GAP = 250000u;
+
+shaders/soft_table.hlsli
+static const uint SOFT_BONES = 0u;
+static const uint SOFT_GAP = 1u;
+static const uint SOFT_JUMP = 2u;
+static const uint SOFT_HEADER = 3u;
+static const uint BONE_SLOT = 0u;
+static const uint BONE_AFTER = 1u;
+static const uint BONE_JOINT = 2u;
+static const uint BONE_TIP = 5u;
+static const uint BONE_DECAY = 8u;
+static const uint BONE_BEAT = 9u;
+static const uint BONE_LIMIT = 10u;
+static const uint BONE_STRETCH = 11u;
+static const uint BONE_ADDS = 12u;
+static const uint SOFT_BONE_WORDS = 13u;
+static const uint KEPT_WAY = 0u;
+static const uint KEPT_SPEED = 3u;
+static const uint KEPT_BEFORE = 6u;
+static const uint KEPT_TIP = 9u;
+static const uint KEPT_GOES = 12u;
+static const uint KEPT_STOOD = 15u;
+static const uint KEPT_TIME = 16u;
+static const uint KEPT_WORDS = 17u;
+static const uint SOFT_NONE = 4294967295u;
+static const uint MOST_BONES = 32u;
+static const uint STEP_PARTS = 2u;

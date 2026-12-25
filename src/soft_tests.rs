@@ -351,3 +351,20 @@ fn a_bone_that_adds_leaves_its_own_row_and_writes_how_far_it_swung_it_and_nothin
     adds.step(&mut missing, Pose::new(&[pose]).with_mask(&[0]), Timestamp::from_micros(5_000)).unwrap();
     assert_eq!([laid(&missing)[1], laid(&adds.create_state())[1]].map(|row| row.apply(p)), [[0.0; 3]; 2]);
 }
+
+#[test]
+fn workspace_reuses_the_same_storage_for_large_and_small_sets() {
+    let bones: Vec<_> = (0..65).map(|slot| Bone { slot, ..bone(SPRING) }).collect();
+    let large = Soft::new(Config { bones: &bones, limits: Limits { gap: 0.1, jump: 1.0 } }).unwrap();
+    let small = one(SPRING);
+    let mut workspace = large.create_workspace();
+    let address = workspace.moved.as_ptr();
+    for def in [&large, &small, &large] {
+        let state = def.create_state();
+        let mut out = [Affine::IDENTITY; 65];
+        for frame in [Frame::Current, Frame::Previous] {
+            def.evaluate_with_workspace(&state, &mut out, frame, &mut workspace).unwrap();
+            assert_eq!(workspace.moved.as_ptr(), address);
+        }
+    }
+}

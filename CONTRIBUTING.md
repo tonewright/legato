@@ -14,6 +14,6 @@ cargo clippy --locked --offline --workspace --all-targets
 cargo doc --locked --offline --workspace --no-deps
 ```
 
-The source check inspects dependency boundaries and shader includes. The Rust suite exercises the solvers and packed layouts. A GPU consumer must also compile its adapters and compare the resulting poses to the CPU cases.
+The source check inspects dependency boundaries, shader includes and the frozen [declaration list](docs/api-0.2.0.txt). Run `python tools/api_surface.py` to inspect the current list. Keep the 0.2.0 snapshot fixed during integration. This source comparison cannot replace compilation or behavioral tests. The Rust suite exercises the solvers and packed layouts. A GPU consumer must also compile its adapters and compare the resulting poses to the CPU cases.
 
 Keep [API.md](API.md) and its [public tests](tests/api.rs) in sync with exported behavior. Describe interface or unit changes in [DECISIONS.md](DECISIONS.md), update the examples, and record compatibility changes in [CHANGELOG.md](CHANGELOG.md). Contributions retain their attribution and use the repository's GPL-3.0-or-later license.

@@ -221,8 +221,11 @@ void soft_swing(uint lane, uint now, bool steps, bool earlier, bool fresh, float
         lever  = lever_of(rec, skin);
     }
     if (steps) {
+        // Preserve the last visible sample on dropout and through same-instant submissions.
+        const float3 prior = elapsed == 0 ? h.before : h.way;
         if (!held) {
             h = (Moving)0;
+            if (lasts && gs_jumped == 0) h.before = prior;
         } else if (lasts && gs_jumped == 0 && h.stood != NOTHING) {
             const float  seconds = elapsed * 1e-6;
             const float3 goes    = (tip - h.tip + travel) / seconds;
@@ -237,6 +240,7 @@ void soft_swing(uint lane, uint now, bool steps, bool earlier, bool fresh, float
             h.stood = MOTION;
         } else {
             h       = (Moving)0;
+            if (elapsed == 0) h.before = prior;
             h.tip   = tip;
             h.stood = PLACE;
         }
