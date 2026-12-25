@@ -30,14 +30,14 @@ const SETTLED: f64 = 1.0;
 // A strand in no ring has no neighbour to part from; past a half right angle it folds up over what it hangs from.
 const LONE: f64 = std::f64::consts::FRAC_PI_4;
 
-/// Each bone's cone, in radians, of a strand of `rows` bones `length` long: all of them together move its tip the
-/// `width` of its ring, past which a hem's far side leaves where her legs are; a half right angle in all with no ring.
+/// Per-segment cone angle in radians. A ring limits the total angle by its width relative to the
+/// chain length. A free strand shares a total angle of 45 degrees across its segments.
 pub fn cone(rows: usize, length: f64, width: Option<f64>) -> f64 {
     width.map_or(LONE, |w| (w / length.max(1e-6)).atan()) / rows.max(1) as f64
 }
 
-/// The chain of `joints`, one a bone at palette slots `slots`, swinging under `gravity` over the vertices `seen`; none
-/// where its last bone weighs no vertex below its joint, which leaves it nothing to swing.
+/// Infer a chain from equally sized, nonempty `joints` and `slots` slices. If vertices give no tip
+/// beyond the last joint, reuse the previous segment length or return `None` for a single joint.
 pub fn fit(joints: &[Vec3], slots: &[usize], seen: &[Seen], gravity: Vec3) -> Option<Fitted> {
     let (pull, down) = (norm(gravity), unit(gravity).unwrap_or([0.0, 0.0, -1.0]));
     let last = joints.len().saturating_sub(1);

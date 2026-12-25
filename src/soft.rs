@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 stringwright
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Bones that swing as flesh does: each bone's end a damped spring about where the
-//! frame's pose puts it, stiffer the nearer its limit, stepped so it moves alike at any frame rate. The GPU kernel runs the same bones from [`Soft::table`].
+//! Damped springs that follow the animated tips of a skeleton. The response stiffens near the angular
+//! limit. The optional GPU kernel reads the same definition through [`Soft::table`].
 
 use crate::linear::{add, between, dot, mat_mul, mat_vec, norm, scale, sub, to_matrix, Affine, Mat3, Vec3, IDENTITY3};
 use crate::slot::{Held, Slot};
@@ -35,15 +35,18 @@ layout! {
     STEP_PARTS = 2;
 }
 
-/// How a bone swings: one small swing in `swing` seconds, a twentieth of it left after `settle`, both quicker the nearer
-/// it comes to `limit` radians, its turn eased within them, its length within `stretch` of itself.
+/// A tip spring with a small-motion period and a smooth angular limit. Larger excursions stiffen the response.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spring {
     /// Resist lengthwise impulses and bound the energy added by a sudden stop.
     pub directional: bool,
+    /// Period of one small oscillation in seconds.
     pub swing: f64,
+    /// Seconds for the small-motion envelope to decay to 5% of its initial amplitude.
     pub settle: f64,
+    /// Maximum turn in radians, positive and at most π/2.
     pub limit: f64,
+    /// Maximum fractional length change in `[0, 1)`. Zero keeps length fixed.
     pub stretch: f64,
 }
 
@@ -108,7 +111,7 @@ struct Made {
     adds: Option<usize>,
 }
 
-/// What a body keeps of a set between frames.
+/// Motion history for one instance of a spring set.
 #[derive(Clone, Debug)]
 pub struct State {
     stepped: bool,
@@ -153,7 +156,8 @@ const LEFT: f64 = 0.05;
 pub const NOTHING: Affine = Affine { m: [[0.0; 3]; 3], t: [0.0; 3] };
 
 impl Soft {
-    /// `bones` as a set that stands at its pose again after `gap` seconds undrawn or a tip moving past `jump` in a frame.
+    /// Prepare a set that resets after a gap longer than `gap` seconds or a tip displacement greater than
+    /// `jump` in scene units. Positive finite thresholds are the caller's responsibility.
     pub fn new(bones: &[Bone], gap: f64, jump: f64) -> Result<Soft, Unsoft> {
         if bones.len() > MOST_BONES as usize {
             return Err(Unsoft::Long);
@@ -191,9 +195,8 @@ impl Soft {
         State { stepped: false, time: 0, bones: vec![Moving::default(); self.bones.len()] }
     }
 
-    /// `state` stepped to `now`, in microseconds of a clock that may wrap, by `palette`, the frame's own bones, and
-    /// `travel`, how far the figure moved in its world since the frame before. A slot `held` lacks is no pose: its
-    /// bone starts at its pose the frame it is held.
+    /// Advance from the animated palette at a wrapping microsecond timestamp. Supply root displacement in
+    /// `travel` only if it is absent from the palette. Missing slots lose their motion history.
     pub fn step<T: Slot>(&self, palette: &[T], held: Held<'_>, travel: Vec3, state: &mut State, now: u32) -> Stepped {
         if self.slots().any(|slot| slot >= palette.len()) {
             return Stepped::Still;
@@ -304,7 +307,7 @@ impl Soft {
         self.bones.iter().filter_map(|b| b.adds)
     }
 
-    /// The words a body keeps of it on the GPU, all zero for a state at rest.
+    /// GPU state size per instance in 32-bit words. Initialize the range to zero.
     pub fn state_words(&self) -> u32 {
         self.bones.len() as u32 * KEPT_WORDS
     }

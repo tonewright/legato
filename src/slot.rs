@@ -5,8 +5,8 @@
 
 use crate::linear::Affine;
 
-/// Which of a palette's slots hold the body's bones, one bit a slot from the lowest of the first word; a slot
-/// none holds is a bone not drawn.
+/// Availability of animated slots. In a sparse palette, bit zero of the first word represents slot
+/// zero. A missing word marks all its slots unavailable.
 #[derive(Clone, Copy, Debug)]
 pub enum Held<'a> {
     /// Every slot holds one.

@@ -20,7 +20,9 @@ The response stiffens near the limit. Set `adds` to a separate destination to le
 
 ## Chains
 
-`Cloth::advance` takes a monotonic time in seconds. A chain is unbranched, parents precede children, and each last segment declares a tip. The maximum is 128 bones. Use `gravity(up, metres_per_unit)` with a unit direction and positive scale. The solver targets 120 Hz, with up to four integration steps per update. Give related chains a common ring identifier to share motion.
+`Cloth::advance` takes a monotonic time in seconds. A chain is unbranched, parents precede children, and each last segment declares a tip. The maximum is 128 bones. Use `gravity(up, metres_per_unit)` with a unit direction and positive scale. The solver targets 120 Hz, with up to four integration steps per update. A stationary identity pose preserves the authored sag. See [porting a rig](BOUNDARIES.md) for gravity, units and axis assumptions. Give related chains a common ring identifier to share motion.
+
+Use positive finite lengths, radii, scale and reset thresholds. Pass matching, nonempty joint and slot slices to `cloth::fit::fit`. With no joints, a nonempty slot slice and a vertex dominated by its first slot can cause the fitter to index a missing joint.
 
 Capsules ride other slots. The optional leg drape follows the chain solution on the CPU. Enable or disable it on an instance with `State::set_drapes`. Use `Cloth::read` with the animated input for the requested frame. An output palette from the previous call would apply motion twice.
 

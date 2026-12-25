@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 stringwright
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Chains of driven bones swinging as cloth across the frames a body is drawn in: each bone's tip pulled toward where
-//! its driver puts it, swung by gravity, kept within a cone and pushed out of capsules, advanced once a frame, in ticks
-//! of one length down to 30 frames a second, over a state the body keeps and read by every draw of it.
+//! Secondary motion for bone chains with cone limits, capsule collisions and optional ring coupling.
+//! Advance once per frame and read the resulting pose as often as needed. The solver targets 120 Hz
+//! and takes at most four steps per update.
 
 use crate::linear::{add, between, cross, dot, from_matrix, lerp, mat_mul, mat_vec, norm, on_segment, scale, sub, to_matrix, turning, unit, Affine, Mat3, Vec3, IDENTITY3};
 use crate::slot::Slot;
@@ -65,10 +65,10 @@ pub struct Limits {
 /// The gap where nothing states one, in seconds: three frames at 30 a second.
 pub const GAP: f64 = 0.1;
 
-/// The longest gap a cloth takes, in seconds; one stated longer is this, as a kept swing's place is handed on past it.
+/// Upper bound in seconds for the configured reset gap on CPU and GPU.
 pub const LONGEST_GAP: f64 = 0.25;
 
-/// The jump where nothing states one, in metres: faster in one frame than any root a caller animates in its own frame.
+/// Suggested reset distance in metres. Convert it to scene units before constructing [`Limits`].
 pub const JUMP: f64 = 1.0;
 
 /// Gravity's acceleration in a coordinate system whose up is `up` and whose unit is `metres` long, in its units a second
@@ -161,8 +161,7 @@ struct Bone {
     cone: (f64, f64),
 }
 
-/// What a body's cloth remembers between frames: its last tick, how far behind its last frame that lies, how that frame
-/// posed it, and its last two frames' tips, each in its chain root's frame.
+/// Simulation history and scratch storage for one instance of a cloth definition.
 #[derive(Clone, Debug)]
 pub struct State {
     time: Option<f64>,
@@ -255,7 +254,8 @@ impl Cloth {
         Ok(Cloth { bones: made, capsules, gravity, limits, rows, springs, laid: None })
     }
 
-    /// It with the chains of `roots`, bones hung from none, laid over `legs` each frame.
+    /// Add the CPU drape pass for chains selected by root bone indices. Supply up to two legs
+    /// with two segments each. An unsupported count, empty selection or lack of contact candidates leaves draping disabled.
     pub fn laid_over(mut self, legs: &[Leg], roots: &[usize]) -> Cloth {
         let tips: Vec<Vec3> = self.bones.iter().map(|b| b.tip).collect();
         self.laid = Laid::over(&self.bones, legs, roots, &ring::hoops(&self.rows, &tips, self.gravity));
@@ -373,8 +373,8 @@ impl Cloth {
         }
     }
 
-    /// Its bones in `out`, which a program wrote, turned from where their drivers put them to where `state`'s last frame
-    /// swung them, or the frame before it where `earlier`; as they are for a state never advanced.
+    /// Apply the simulated transforms to a copy of the animated pose. For `earlier`, pass the previous
+    /// animated pose. An instance that has never advanced leaves the output unchanged.
     pub fn read<T: Slot>(&self, out: &mut [T], state: &State, earlier: bool) {
         let held = &state.held[usize::from(earlier)];
         if self.out_of(out.len()) || held.len() != self.bones.len() {

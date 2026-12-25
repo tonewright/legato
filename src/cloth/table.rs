@@ -72,7 +72,7 @@ layout! {
 }
 
 impl Cloth {
-    /// Whether the GPU kernel swings it: one laid over legs, or of more than [`MOST_CAPSULES`], is the CPU's.
+    /// Whether this nonempty definition fits the kernel's capsule and ring limits and needs no CPU drape.
     pub fn on_gpu(&self) -> bool {
         self.laid.is_none() && self.fits()
     }
@@ -81,8 +81,8 @@ impl Cloth {
         !self.bones.is_empty() && self.capsules.len() <= MOST_CAPSULES as usize && self.rows.len() <= MOST_ROWS as usize
     }
 
-    /// It as the GPU kernel reads it, laid out as [`LAYOUT`] says, its legs left out; empty for one of more capsules
-    /// than the pass holds.
+    /// Pack the definition according to [`LAYOUT`]. Empty or oversized sets yield an empty table.
+    /// The table omits leg draping. Check [`Cloth::on_gpu`] before dispatch.
     pub fn table(&self) -> Vec<u32> {
         if !self.fits() {
             return Vec::new();
