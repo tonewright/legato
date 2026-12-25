@@ -11,7 +11,7 @@ type Held = __m128;
 #[cfg(not(target_arch = "x86_64"))]
 type Held = [f32; 4];
 
-/// Four numbers, each reckoned with the one in its place of another four.
+/// Four `f32` values with component-wise arithmetic.
 #[derive(Clone, Copy, Debug)]
 #[repr(transparent)]
 pub struct Four(Held);
@@ -52,7 +52,7 @@ impl Four {
         Four(each)
     }
 
-    /// `one` in every place.
+    /// Broadcast `one` to every lane.
     #[inline(always)]
     pub const fn all(one: f32) -> Four {
         Four::of([one; 4])
@@ -77,7 +77,7 @@ impl Four {
         Four(self.0.map(f32::sqrt))
     }
 
-    /// The larger in each place; `by`'s where this one's is no number.
+    /// Per-lane maximum. Ties and unordered comparisons select `by`.
     #[inline(always)]
     pub fn max(self, by: Four) -> Four {
         #[cfg(target_arch = "x86_64")]
@@ -86,7 +86,7 @@ impl Four {
         Four(std::array::from_fn(|k| if self.0[k] > by.0[k] { self.0[k] } else { by.0[k] }))
     }
 
-    /// Itself where `of` is over `least`, 0 elsewhere.
+    /// Keep lanes where `of > least`. Set the others to zero.
     #[inline(always)]
     pub fn over(self, of: Four, least: f32) -> Four {
         #[cfg(target_arch = "x86_64")]
@@ -95,7 +95,7 @@ impl Four {
         Four(std::array::from_fn(|k| if of.0[k] > least { self.0[k] } else { 0.0 }))
     }
 
-    /// A bit for each place, the first the lowest, set where this one's is at most `most`'s.
+    /// Return a bit mask for `self <= most`. Lane zero maps to the low bit.
     #[inline(always)]
     pub fn below(self, most: Four) -> u32 {
         #[cfg(target_arch = "x86_64")]
@@ -104,7 +104,7 @@ impl Four {
         (0..4).filter(|&k| self.0[k] <= most.0[k]).fold(0, |bits, k| bits | 1 << k)
     }
 
-    /// The four added.
+    /// Sum all four lanes.
     #[inline(always)]
     pub fn sum(self) -> f32 {
         let [a, b, c, d] = self.each();

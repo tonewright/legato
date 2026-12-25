@@ -25,7 +25,7 @@ pub struct Config<'a> {
 pub enum SpringResponse {
     /// Apply the full change in velocity.
     Classic,
-    /// Suppress axial impulses and ease large additions of energy.
+    /// Reduce lengthwise impulses and soften large impacts.
     Directional,
 }
 
@@ -44,9 +44,7 @@ pub struct Spring {
     pub stretch: f64,
 }
 
-/// A bone of the set at palette slot `slot`, at rest from `joint` to `tip`; `after`, the set's bone it is carried by;
-/// one with no `spring` is only carried. One that `adds` leaves its slot's row and writes how far it swung it to the slot
-/// it names, zero at rest.
+/// A spring bone and its palette mapping. Set `adds` to write a delta to a separate slot.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bone {
     /// Animated palette index for this bone.
@@ -63,20 +61,20 @@ pub struct Bone {
     pub adds: Option<usize>,
 }
 
-/// Why bones cannot swing.
+/// Errors returned by [`Soft::new`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConfigError {
-    /// It is carried by itself or a bone after it.
+    /// The parent index must precede the child.
     AfterLater {
         /// Zero-based index in the bone slice.
         bone: usize,
     },
-    /// Its tip lies at its joint.
+    /// The rest length is nonfinite or at most 0.000001 scene units.
     NoTip {
         /// Zero-based index in the bone slice.
         bone: usize,
     },
-    /// Its spring states a time that is none, a limit past a quarter turn, or a stretch of its whole length.
+    /// Invalid period, settling time, angle limit or stretch fraction.
     NoSpring {
         /// Zero-based index in the bone slice.
         bone: usize,
@@ -90,7 +88,7 @@ pub enum ConfigError {
     InvalidLimits,
 }
 
-/// A set of bones ready to swing.
+/// An immutable set of spring bones.
 #[derive(Clone, Debug)]
 pub struct Soft {
     id: Identity,
@@ -164,7 +162,7 @@ impl Moved {
 
 const MICRO: f64 = 1e-6;
 const LEFT: f64 = 0.05;
-/// The row of a bone that moves nothing it is weighed into.
+/// Zero transform delta for an inactive additive output.
 const NOTHING: Affine = Affine { m: [[0.0; 3]; 3], t: [0.0; 3] };
 
 impl Soft {

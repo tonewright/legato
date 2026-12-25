@@ -3,8 +3,8 @@
 
 use crate::{IDENTITY3, Mat3, Vec3, column};
 
-/// The largest eigenvalue of the symmetric matrix `a`, in closed form (Smith 1961): within a ten-millionth of the
-/// matrix's size, where [`symmetric_eigen`] turns the matrix until it is diagonal.
+/// Compute the largest eigenvalue of a symmetric matrix in closed form (Smith, 1961).
+/// Use [`symmetric_eigen`] for all eigenvalues and eigenvectors.
 pub fn largest_eigenvalue(a: &Mat3) -> f64 {
     let middle = (a[0][0] + a[1][1] + a[2][2]) / 3.0;
     let off = a[0][1] * a[0][1] + a[0][2] * a[0][2] + a[1][2] * a[1][2];

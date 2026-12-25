@@ -20,9 +20,7 @@ mod table;
 use laid::Laid;
 use spring::Spring;
 
-/// How one bone swings: pulled back at `stiff` hertz with `damp` of critical damping, kept within `cone` radians of
-/// where its driver points it; `tip`, its end at rest, stated only where no cloth bone hangs from it; `ring`, on a
-/// chain's first bone, the chains it swings beside.
+/// Motion settings for a single chain segment.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Swing {
     /// Nonnegative natural frequency in hertz.
@@ -37,8 +35,7 @@ pub struct Swing {
     pub ring: Option<Ring>,
 }
 
-/// Chains that hang around one thing and swing as one: `id` tells it from another
-/// ring of the cloth.
+/// Couples strands with the same ring ID so they share motion.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ring {
     /// Group identifier scoped to this cloth definition.
@@ -81,7 +78,7 @@ impl From<Vec3> for Gravity {
     }
 }
 
-/// One bone of a chain, at palette slot `slot`, its joint at rest `joint`; `after`, the chain's bone it hangs from.
+/// A chain segment with a bind-space pivot and an optional parent.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hung {
     /// Unique animated palette index to read and update.
@@ -94,7 +91,7 @@ pub struct Hung {
     pub swing: Swing,
 }
 
-/// Why chains cannot swing.
+/// Errors returned by [`Cloth::new`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConfigError {
     /// The parent must precede its child.
@@ -144,7 +141,7 @@ pub enum ConfigError {
 }
 
 impl ConfigError {
-    /// The bone it names, by its place among those `Cloth::new` was given.
+    /// Index of the invalid bone, or `None` for errors unrelated to a specific bone.
     pub fn bone(&self) -> Option<usize> {
         match *self {
             ConfigError::AfterLater { bone }
@@ -171,7 +168,7 @@ pub struct Config<'a> {
     pub limits: Limits,
 }
 
-/// Chains of bones that swing, ready to run over a palette its driven bones are already in.
+/// An immutable set of chains and their collision settings.
 #[derive(Clone, Debug)]
 pub struct Cloth {
     id: Identity,
@@ -391,7 +388,7 @@ impl Cloth {
         self.output_slots().chain(self.capsules.iter().map(|c| c.slot))
     }
 
-    /// A state for it at rest, its room made, so advancing and reading it allocate nothing.
+    /// Allocate history and scratch space for one instance at rest.
     pub fn create_state(&self) -> State {
         let (n, round) = (self.bones.len(), self.capsules.len());
         let posed = || Posed {

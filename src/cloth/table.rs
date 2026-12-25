@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: 2026 stringwright
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! A cloth laid out as the 32-bit words the GPU kernel swings it from: a
-//! header, its bones chain by chain, its chains, capsules and rings' rows, every place counted from the set's start. Its
-//! tick is in `CLOTH_UNITS` of a microsecond, which it is a whole count of, so no frame's time is rounded.
+//! Pack the cloth header, bones, chains, capsules and ring rows into 32-bit words.
+//! Offsets start at the header. Each microsecond contains `CLOTH_UNITS` clock units.
 
 use super::{Cloth, MOST, OWN, TICK_UNITS};
 use crate::gpu::{GpuError, Kernel, Prepared, cloth::*, float_word, slot_word};

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 stringwright
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Which bones of a cloth share their swing: the chains a ring names, row by row at the same share of their length.
+//! Group bones by relative distance along each strand of a ring.
 
 use std::collections::BTreeMap;
 
@@ -57,13 +57,13 @@ pub(super) fn rows(bones: &[Hung]) -> Vec<Vec<usize>> {
     rows
 }
 
-/// Two bones of a row whose strands hang side by side.
+/// Indices of adjacent bones in a ring row.
 pub(super) type Hoop = (usize, usize);
 
 // A gap this many times the row's middle one is an opening, a coat's front, that no cloth spans.
 const OPEN: f64 = 2.5;
 
-/// The bones beside each other around each of `rows`, whose bones end at `tips` and hang along `down`.
+/// Find adjacent tips around the down axis in each ring row.
 pub(super) fn hoops(rows: &[Vec<usize>], tips: &[Vec3], down: Vec3) -> Vec<Hoop> {
     let across = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
         .into_iter()

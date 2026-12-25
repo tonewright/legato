@@ -4,7 +4,7 @@
 //! Rest-space collision geometry shared by authoring and simulation.
 use legato_math::Vec3;
 
-/// A capsule cloth is pushed out of: the segment from `from` to `to` at rest on palette slot `slot`, `radius` around it.
+/// A line segment with a fixed rest radius, attached to one animated slot.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Capsule {
     /// Palette index driving this capsule.
@@ -29,7 +29,7 @@ pub struct Collider {
     pub radii: Vec<f64>,
 }
 
-/// Why the CPU drape could not be prepared.
+/// Errors returned when preparing articulated cloth contacts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DrapeError {
     /// Supply at least one root and one collider.

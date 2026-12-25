@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: 2026 stringwright
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! A damped spring moved over a step as it moves in time: the closed form, so a step's length changes how often its
-//! push is read and nothing else.
+//! Closed-form integration of a damped spring over one time step.
 
 use legato_math::{Vec3, add, scale};
 

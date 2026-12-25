@@ -26,7 +26,7 @@ pub enum GpuError {
     Capsules,
     /// The ring row count exceeds shared memory capacity.
     Rows,
-    /// The slot cannot be named by a 32-bit palette count.
+    /// The slot index exceeds the range of a 32-bit palette count.
     Slot(usize),
     /// A numeric parameter or segment loses validity in the packed representation.
     Number,

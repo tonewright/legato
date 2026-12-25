@@ -3,7 +3,7 @@
 
 use crate::{Vec3, add, dot, scale, sub};
 
-/// The point of the segment from `a` to `z` nearest `p`.
+/// Project `p` onto the line segment from `a` to `z`.
 pub fn on_segment(a: Vec3, z: Vec3, p: Vec3) -> Vec3 {
     let ab = sub(z, a);
     let len = dot(ab, ab);
@@ -11,7 +11,7 @@ pub fn on_segment(a: Vec3, z: Vec3, p: Vec3) -> Vec3 {
     add(a, scale(ab, t))
 }
 
-/// The point of the triangle `t` nearest `p`, and its barycentric weights there.
+/// Return the point on triangle `t` nearest to `p` and its barycentric weights.
 pub fn closest(p: Vec3, t: [Vec3; 3]) -> (Vec3, [f64; 3]) {
     let (ab, ac, ap) = (sub(t[1], t[0]), sub(t[2], t[0]), sub(p, t[0]));
     let (d1, d2) = (dot(ab, ap), dot(ac, ap));

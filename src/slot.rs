@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 stringwright
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! A palette's slot as the drivers read and write it: a bone as packed rows, or as the math holds it.
+//! Conversions between palette entries and affine transforms.
 
 use legato_math::Affine;
 
@@ -55,15 +55,15 @@ pub(crate) fn enabled(mask: Option<&[u64]>, index: usize) -> bool {
     mask.is_none_or(|bits| bits.get(index / 64).is_some_and(|w| w >> (index % 64) & 1 != 0))
 }
 
-/// One slot of a palette as a program reads and writes it.
+/// A transform format that Legato can read and write.
 pub trait Slot: Copy {
-    /// The bone it holds.
+    /// Decode the bind-to-current transform.
     fn affine(&self) -> Affine;
-    /// The slot holding `to`.
+    /// Encode the given transform or additive delta.
     fn of(to: Affine) -> Self;
 }
 
-/// A bone as packed rows: three rows of four floats.
+/// Three row-major rows with translation in the fourth column.
 impl Slot for [f32; 12] {
     #[inline]
     fn affine(&self) -> Affine {

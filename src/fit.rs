@@ -1,14 +1,12 @@
 // SPDX-FileCopyrightText: 2026 stringwright
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! A chain's cloth inferred from its joints at rest and the mesh's vertices: where it ends, how it swings, and the
-//! capsules it is pushed out of.
+//! Estimate the terminal tip, swing settings and capsules from bind-space vertices and joints.
 
 use crate::{cloth::Gravity, collision::Capsule};
 use legato_math::{Mat3, Vec3, add, dot, norm, on_segment, scale, sub, symmetric_eigen, unit};
 
-/// One vertex at rest: the palette slot holding half or more of its weight, where one does, and whether it weighs any
-/// bone of the chain.
+/// A bind-space vertex and its skinning information.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Seen {
     /// Bind-space vertex position in scene units.
@@ -19,7 +17,7 @@ pub struct Seen {
     pub on_chain: bool,
 }
 
-/// What a chain swings by: its last bone's tip, each bone's stiffness in hertz and damping, and its capsules.
+/// Estimated parameters for one chain.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fitted {
     /// Estimated terminal endpoint in bind space.

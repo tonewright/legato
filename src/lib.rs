@@ -1,14 +1,19 @@
 // SPDX-FileCopyrightText: 2026 stringwright
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Secondary motion over caller-provided transforms. Build a [soft::Soft] or [cloth::Cloth]
-//! once, then keep one state per instance. The caller supplies a clock and owns the output.
+//! Secondary motion for animated skeletons.
+//!
+//! Use [`soft::Soft`] for springs or [`cloth::Cloth`] for linked chains.
+//! Build the definition once and create one state per instance.
+//!
+//! Each frame, call `step` with a [`Pose`] and a [`Timestamp`]. Then call `evaluate`
+//! on a fresh copy of the matching animated pose. Select [`Frame::Current`] or [`Frame::Previous`].
 #![forbid(unsafe_code)]
 
 macro_rules! layout {
     ($(#[doc = $doc:literal] $name:ident = $value:expr;)*) => {
         $(#[doc = $doc] pub const $name: u32 = $value;)*
-        /// Every constant of the layout by name, as the HLSL that reads it states them.
+        /// Layout constants in HLSL declaration order.
         pub const LAYOUT: &[(&str, u32)] = &[$((stringify!($name), $name)),*];
     };
 }
