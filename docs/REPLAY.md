@@ -1,6 +1,6 @@
 # Spring response at 60 Hz
 
-The [archived samples](data/response-60hz.csv) come from the synthetic CPU replay recorded before the library was extracted. They describe a single bone, before skin weights or rendering. They provide a reference for a future run of the standalone crate. No game animation or character data is included.
+The [archived samples](data/response-60hz.csv) come from the synthetic CPU replay recorded before the library was extracted. They describe a single bone, before skin weights or rendering. The standalone regression test uses them as its reference. No game animation or character data is included.
 
 ![Classic and Directional peak displacement and vertical landing response](response.svg)
 
@@ -26,4 +26,38 @@ Each input starts from fresh state, runs for one second and holds the last anima
 
 For each frame, subtract the animated tip from the simulated tip in the same coordinate system. In the CSV, `classic_mm` and `directional_mm` are the lengths of those vectors. The `_z_mm` columns retain the signed vertical components. The figure uses each input's maximum length and the landing's vertical components from frames 60 through 90 inclusive. Frame 60 is the instant of impact.
 
-The [stop example](../examples/stop.rs) demonstrates the API with a different speed and stretch. To compare a future build to this snapshot, use the response fixture at 60 Hz. Check both peak and last sample above threshold. The [test suite](../src/response.rs) also checks relative behavior across rates without treating these rounded numbers as exact targets.
+The [stop example](../examples/stop.rs) demonstrates the API with a different speed and stretch.
+
+## Standalone verification
+
+The Windows x64 run used Rust 1.95.0 (MSVC) and the locked, offline workspace. Both debug and release passed 94 tests and one doctest. The 60 Hz replay compared all four measurements in each of 600 archived rows. The largest absolute difference was 0.000000109 mm against a tolerance of 0.0001 mm.
+
+The [cloth tests](../src/cloth/rate_tests.rs) measure the 95th percentile of tip position error divided by the 95th percentile of reference tip displacement. The reference samples the animation at 1,440 Hz. Each run discards the first second and compares the next two seconds at matching timestamps. The limit stays at 10%.
+
+| Synthetic motion | 30 Hz | 60 Hz | 144 Hz |
+| --- | ---: | ---: | ---: |
+| Six linked strands over a moving capsule, before the clock fix | 13.4424% | 3.4393% | 0.4463% |
+| Same strands, corrected clock | 6.2120% | 1.2822% | 0.4467% |
+| Single bone on a bobbing attachment, corrected clock | 8.4528% | 1.7342% | 0.3766% |
+
+At 30 Hz, rounding timestamps to microseconds could leave three ticks due in one frame and five in the next. The four-step cap then stretched the second frame's steps. The [clock](BOUNDARIES.md) now carries the rounding difference, keeping four fixed ticks per frame at this rate.
+
+In the [chain example](../examples/chain.rs), the attachment moves 80 mm along X at 0.32 m/s and stops at 0.25 s. At 60 Hz the tip offset peaked at 10.335 mm at 0.350 s. Its last sample above 0.5 mm came 517 ms after the stop.
+
+To repeat the numerical CPU checks, run the following from the workspace root.
+
+```sh
+cargo test -p legato --lib --locked --offline -- cloth::rate_tests archived_60 --nocapture --test-threads=1
+cargo run --release --quiet --locked --offline --example chain
+```
+
+### Shader smoke test
+
+Temporary standalone bindings compiled both headers with warnings treated as errors under FXC (cs_5_0) and DXC (cs_6_0). The FXC binaries ran on Direct3D 11 WARP, the Windows software renderer. The comparison used an absolute tolerance of 0.0005 per output matrix or translation component against the CPU replay.
+
+| Kernel | Dispatches | Largest absolute difference | Components outside tolerance |
+| --- | ---: | ---: | ---: |
+| Springs | 244 | 8.20 × 10⁻⁷ | 0 |
+| Cloth | 942 | 3.04 × 10⁻⁶ | 0 |
+
+Cases included both spring responses, missing and late rows, scaled chains, moving capsules, clock rollover and history resets. The temporary harness is outside the crate. Physical GPU execution and [consumer bindings](GPU.md) still need independent verification.

@@ -27,7 +27,7 @@ Classic and Directional are the two responses in the library. The host decides w
 
 In this synthetic landing, the last sample more than 0.5 mm from the animated tip came **450 ms** after impact with Classic and **317 ms** with Directional. The bars measure distance in 3D. The curve shows signed vertical motion, so crossing zero means the tip passed through its animated height.
 
-[Replay conditions, accessible table and CSV](docs/REPLAY.md) · These are archived CPU samples from before the extraction. The standalone crates and GPU kernels still need verification.
+[Replay conditions, accessible table and CSV](docs/REPLAY.md) · The standalone CPU replay matches the archived samples. See the [cloth and shader results](docs/REPLAY.md#standalone-verification) for error measurements and test coverage.
 
 ## Tuning a spring
 

@@ -66,3 +66,29 @@ fn directional_springs_resist_axial_impulses_and_leave_free_motion_alone() {
         assert_eq!(driven(b, along, LONG, &hit, hard), [0.0; 3]);
     }
 }
+
+#[test]
+fn archived_60_hz_replay_matches_both_responses() {
+    // All four measurements are in millimetres. Allow 0.1 micrometre for platform math.
+    let mut samples = include_str!("../docs/data/response-60hz.csv").lines().skip(1);
+    let mut worst = 0.0_f64;
+    for input in ["walk", "run", "stop", "land", "turn"] {
+        let classic = response(input, 60, SpringResponse::Classic);
+        let directional = response(input, 60, SpringResponse::Directional);
+        assert_eq!((classic.len(), directional.len()), (120, 120));
+        for (frame, (a, b)) in classic.into_iter().zip(directional).enumerate() {
+            let mut fields = samples.next().expect("missing replay sample").split(',');
+            assert_eq!(fields.next(), Some(input));
+            assert_eq!(fields.next().unwrap().parse::<usize>().unwrap(), frame);
+            for measured in [norm(a), norm(b), a[2], b[2]] {
+                let expected = fields.next().unwrap().parse::<f64>().unwrap();
+                let error = (measured * 1000.0 - expected).abs();
+                assert!(error <= 0.0001, "{input} frame {frame}: {error} mm");
+                worst = worst.max(error);
+            }
+            assert!(fields.next().is_none());
+        }
+    }
+    assert!(samples.next().is_none());
+    eprintln!("Largest absolute replay difference: {worst:.9} mm");
+}
