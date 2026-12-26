@@ -16,6 +16,8 @@ The [60 Hz replay](data/response-60hz.csv) measures one bone before skinning. Pe
 | Land at 3 m/s | 13.75 | 10.70 | 450 | 317 |
 | Half turn | 9.26 | 8.89 | 317 | 317 |
 
+To measure your own motion, [replay one bone offline](../tools/lab/README.md#replay-one-bone-offline).
+
 ## Replay the inputs
 
 Run from the repository root.

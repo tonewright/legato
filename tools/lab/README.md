@@ -22,6 +22,29 @@ Drag the timeline or graph to pause. Use the arrows to step one frame. Playback 
 
 The [Rust driver](src/lib.rs) uses a 180 mm pendant or strand. The [reference replay](../../docs/REPLAY.md) uses an 80 mm bone and different settings, so its peaks differ.
 
+## Replay one bone offline
+
+Run the CPU solver on a track of [skin transforms](../../docs/BOUNDARIES.md#porting-a-rig). Use one process per independent track. Keep recordings and results outside the checkout.
+
+From the repository root, this synthetic example moves a 100 mm probe sideways.
+
+```sh
+cargo run --quiet --locked --offline --manifest-path tools/lab/Cargo.toml --bin replay -- soft 0 0 0 0 0.1 0 <<'CSV'
+time_us,m00,m01,m02,m03,m10,m11,m12,m13,m20,m21,m22,m23
+0,1,0,0,0,0,1,0,0,0,0,1,0
+16667,1,0,0,0,0,1,0,0,0,0,1,0
+33333,1,0,0,0.05,0,1,0,0,0,0,1,0
+50000,1,0,0,0.05,0,1,0,0,0,0,1,0
+CSV
+```
+
+- Choose `firm`, `soft`, `elastic` or `heavy`, then give the bind joint and tip as two XYZ triples in metres.
+- Send the exact header and one row per sample on stdin. Use increasing unsigned microseconds and an invertible, finite 3×4 row-major f32 matrix. Translations are in metres. Include any root motion in the input.
+- Read stdout as CSV. Off gives the animated tip in metres. Classic and Directional give signed XYZ offsets from Off in millimetres. Compute the length of their vector difference to measure separation.
+- The first row initializes history. A gap over 100 ms or animated tip travel over 1 m resets it. Check the `step` column. On error, discard partial output.
+
+The runner uses the supplied times. Resample before replay if needed. To test settling, repeat the final pose at increasing times and track those extra samples separately.
+
 ## Verify the build
 
 Run these checks after building the page. The last two use Node 22.
