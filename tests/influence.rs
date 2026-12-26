@@ -136,7 +136,7 @@ fn sampled_fade_reads_each_weight_from_its_own_frame_and_restarts_cold() {
         let state = s.create_state();
         (s, state)
     });
-    let mut previous = 0;
+    let mut previous: usize = 0;
     let mut last = [Affine::IDENTITY];
     let mut old_input = last;
     for (i, selected) in [0, 1, 2, 3, 4, 3, 2, 1, 0, 0, 4].into_iter().enumerate() {
@@ -148,16 +148,17 @@ fn sampled_fade_reads_each_weight_from_its_own_frame_and_restarts_cold() {
             }
             s.step(state, Pose::new(&input), time).unwrap();
         }
-        let read = |index: usize, mut pose: [Affine; 1], frame| {
-            let (s, state) = &tracks[index];
-            s.evaluate(state, &mut pose, frame).unwrap();
-            pose
-        };
         if previous != 0 {
-            assert_eq!(read(previous, old_input, Frame::Previous), last);
+            let (s, state) = &tracks[previous];
+            s.evaluate(state, &mut old_input, Frame::Previous).unwrap();
+            assert_eq!(old_input, last);
         }
-        last = read(selected, input, Frame::Current);
-        assert_eq!(last, read(selected, input, Frame::Current));
+        let (s, state) = &tracks[selected];
+        let mut repeated = input;
+        last = input;
+        s.evaluate(state, &mut last, Frame::Current).unwrap();
+        s.evaluate(state, &mut repeated, Frame::Current).unwrap();
+        assert_eq!(last, repeated);
         if selected == 0 || previous == 0 {
             assert_eq!(last, input);
         }
