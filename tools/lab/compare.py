@@ -37,13 +37,22 @@ def clip(case, rate):
             x = 2 * u
         elif case == "land":
             z = 3 * (1 - u)
+            angle = 0.55
         elif case in ("jump", "swap"):
             x = u + (2 if case == "jump" and sec >= 1 else 0)
         c, s = math.cos(angle), math.sin(angle)
         stamp = t + 200000 * int(case == "gap" and sec >= 1)
         reset = int(case == "swap" and t >= 1000000 and previous < 1000000)
         for k in range(5):
-            data.append(f"{stamp},{reset},{k},{c},0,{s},{x},0,1,0,0,{-s},0,{c},{z}")
+            if case == "loop" and k in (1, 3):
+                # Compose the child about its animated joint. The capsule stays on the parent.
+                theta = .12 * math.sin(4 * math.pi * u)
+                ca, sa = math.cos(theta), math.sin(theta)
+                a, b = (0., -.08) if k == 1 else (.2, -.1)
+                tx, tz = x + a*(1-ca) - b*sa, z + a*sa + b*(1-ca)
+                data.append(f"{stamp},{reset},{k},{ca},0,{sa},{tx},0,1,0,0,{-sa},0,{ca},{tz}")
+            else:
+                data.append(f"{stamp},{reset},{k},{c},0,{s},{x},0,1,0,0,{-s},0,{c},{z}")
         previous = t
         i += 1
         t = round(i * 1e6 / rate) if rate else t + (8000, 13333, 33000, 11000)[i % 4]
@@ -110,12 +119,13 @@ def run(exe, folder, weight):
                 (folder / f"{case}.csv").write_text(result.stdout, encoding="utf-8")
             for r in csv.DictReader(io.StringIO(result.stdout)):
                 t = int(r["time_us"]) / 1e6
-                angle = math.pi * min(t, 1) if case == "turn" else 0
+                angle = math.pi * min(t, 1) if case == "turn" else .55 if case == "land" else 0
                 c, s = math.cos(angle), math.sin(angle)
                 slot = int(r["slot"])
                 if slot in (2, 3):
-                    dz = .1 if slot == 3 else 0
-                    r["capsule"] = (float(r["off_x"]) + .04*c + dz*s, 0, float(r["off_z"]) - .04*s + dz*c)
+                    if slot == 2:
+                        capsule = (float(r["off_x"]) + .04*c, 0, float(r["off_z"]) - .04*s)
+                    r["capsule"] = capsule
                     r["axis"] = (-s, 0, -c)
                 r.update(rate=rate, case=case)
                 series.setdefault((case,rate,slot,r["mode"]), []).append(r)
