@@ -4,6 +4,8 @@ On a 3 m/s landing, Directional reduced peak displacement from **13.75 mm to 10.
 
 ![Peak displacement for five motions and vertical rebound after landing](response.svg)
 
+[Replay a hierarchy](../tools/lab/README.md#replay-a-hierarchy) to compare multiple spring and cloth groups, including influence, contacts and resets.
+
 ## Measurements
 
 The [60 Hz replay](data/response-60hz.csv) measures one bone before skinning. Peak is the largest distance from the animated tip. Last is the time after the motion stopped when the offset last exceeded 0.5 mm. Samples are 16.7 ms apart.
@@ -77,9 +79,9 @@ The [runner](../tools/lab/gpu/check.ps1) compiles both kernels with FXC (cs_5_0)
 
 | Device | Kernel | Dispatches | Largest absolute difference | Outside tolerance |
 | --- | --- | ---: | ---: | ---: |
-| Windows WARP | Springs | 244 | 8.20 × 10⁻⁷ | 0 |
-| Windows WARP | Cloth | 1,184 | 4.24 × 10⁻⁶ | 0 |
-| NVIDIA GeForce RTX 4090 | Springs | 244 | 2.84 × 10⁻⁷ | 0 |
-| NVIDIA GeForce RTX 4090 | Cloth | 1,184 | 4.08 × 10⁻⁶ | 0 |
+| Windows WARP | Springs | 488 | 8.20 × 10⁻⁷ | 0 |
+| Windows WARP | Cloth | 1,184 | 3.25 × 10⁻⁶ | 0 |
+| NVIDIA GeForce RTX 4090 | Springs | 488 | 2.84 × 10⁻⁷ | 0 |
+| NVIDIA GeForce RTX 4090 | Cloth | 1,184 | 3.55 × 10⁻⁶ | 0 |
 
 These local runs covered both spring responses, missing and late rows, both frame histories, scaled chains, moving capsules, clock rollover and resets. Cloth ran at 30, 60 and 144 Hz, plus a 60 Hz case with zero gravity and a collapsed segment. Test your own [GPU bindings](GPU.md) separately.

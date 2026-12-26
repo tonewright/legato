@@ -44,3 +44,9 @@ Compare current and previous poses against the CPU. Include late rows, scaled se
 ## Optional observations
 
 Define `LEGATO_OBSERVE_STEP(lane, spring, lever, own, added)` before including the spring kernel. It reports local motion before parent transforms and skinning. It runs only on new steps for active springs with a nonzero lever. The hook must neither synchronize the group nor modify simulation state.
+
+## Display influence in 0.3
+
+Repack definitions when upgrading. Each bone ends with an extra float word, at index 13 for springs and 19 for cloth. A cloth weight of -1 marks an entirely passive prefix. A zero weight below an active parent keeps its attachment. History sizes are unchanged.
+
+A host that transforms the input palette may define `LEGATO_COPY_INPUT(lane, slot)` before including the spring kernel to copy the original untransformed row to a passive output. Otherwise the kernel writes the input through `soft_put`. Additive output always receives a zero delta for a passive path.

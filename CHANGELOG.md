@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.2.0 — Unreleased
+## 0.3.0 — Unreleased
+
+- Set spring and cloth influence in definition order. Existing definitions retain full response.
+- Rebuild packed GPU definitions. Spring and cloth records now use 14 and 20 words.
+- Replay multiple independent chains and springs with synthetic fixtures in the lab.
+
+## 0.2.0
 
 - Both solvers share the [frame API](API.md). The Rust and shader contracts are frozen for integration.
 - Springs support Classic and Directional responses, four presets, additive output and per-bone diagnostics.

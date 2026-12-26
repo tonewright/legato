@@ -99,6 +99,7 @@ pub struct Soft {
 
 #[derive(Clone, Copy, Debug)]
 struct Made {
+    influence: f32,
     response: SpringResponse,
     slot: usize,
     after: Option<usize>,
@@ -145,7 +146,7 @@ struct Moving {
     was_missing: bool,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Moved {
     m: Mat3,
     from: Vec3,
@@ -207,6 +208,7 @@ impl Soft {
                 return Err(ConfigError::NoSpring { bone });
             }
             let made = Made {
+                influence: 1.0,
                 response: b.spring.map_or(SpringResponse::Classic, |s| s.response),
                 slot: b.slot,
                 after: b.after,
@@ -382,6 +384,13 @@ impl Soft {
                 b.adds.into_iter().for_each(|to| palette[to] = T::of(NOTHING));
                 continue;
             }
+            if b.influence == 0.0 && b.after.is_none_or(|a| moved[a] == Moved::IDENTITY) {
+                moved[k] = Moved::IDENTITY;
+                if let Some(to) = b.adds {
+                    palette[to] = T::of(NOTHING);
+                }
+                continue;
+            }
             let skin = palette[b.slot].affine();
             let own = shown(b, &skin, if earlier { h.before } else { h.way });
             moved[k] = match b.after {
@@ -402,6 +411,19 @@ impl Soft {
         Ok(())
     }
 
+    /// Set display influence in definition order. Each weight must be finite and in [0, 1].
+    /// Returns a new definition requiring fresh state, or None for invalid input.
+    pub fn with_influence(mut self, weights: &[f32]) -> Option<Self> {
+        if weights.len() != self.bones.len() || !weights.iter().all(|w| (0.0..=1.0).contains(w)) {
+            return None;
+        }
+        for (bone, &weight) in self.bones.iter_mut().zip(weights) {
+            bone.influence = weight;
+        }
+        self.id = Identity::default();
+        Some(self)
+    }
+
     /// Prepare one workgroup and its per-instance state requirements.
     pub fn prepare_gpu(&self) -> Result<Prepared, GpuError> {
         if self.bones.is_empty() {
@@ -420,6 +442,7 @@ impl Soft {
                 words.push(float_word(value)?);
             }
             words.push(b.adds.map(slot_word).transpose()?.unwrap_or(SOFT_NONE));
+            words.push(b.influence.to_bits());
         }
         if !crate::gpu::soft::holds(&words, u32::MAX) {
             return Err(GpuError::Number);
@@ -521,16 +544,17 @@ fn shown(b: &Made, skin: &Affine, way: Vec3) -> Moved {
     let from = skin.apply(b.joint);
     let bone = sub(skin.apply(b.tip), from);
     let long = norm(bone);
-    if b.beat == 0.0 || long.is_nan() || long <= 0.0 {
+    if b.influence == 0.0 || b.beat == 0.0 || long.is_nan() || long <= 0.0 {
         return Moved { m: IDENTITY3, from, to: from };
     }
     let along = scale(bone, 1.0 / long);
     let far = dot(way, along);
     let aside = sub(way, scale(along, far));
     let off = norm(aside);
-    let turn = if off > 1e-9 * long { b.limit * (off / long / b.limit).tanh() } else { 0.0 };
+    let turn = if off > 1e-9 * long { f64::from(b.influence) * b.limit * (off / long / b.limit).tanh() } else { 0.0 };
     let toward = if turn > 0.0 { add(scale(along, turn.cos()), scale(aside, turn.sin() / off)) } else { along };
-    let size = if b.stretch > 0.0 { 1.0 + b.stretch * (far / long / b.stretch).tanh() } else { 1.0 };
+    let size =
+        if b.stretch > 0.0 { 1.0 + f64::from(b.influence) * b.stretch * (far / long / b.stretch).tanh() } else { 1.0 };
     let thin = 1.0 / size.sqrt();
     let grown = std::array::from_fn(|r| {
         std::array::from_fn(|c| (size - thin) * along[r] * along[c] + if r == c { thin } else { 0.0 })

@@ -49,7 +49,8 @@ pub fn soft_holds(words: &[u32], slots: u32) -> bool {
     };
     for (i, b) in records().enumerate() {
         let parent = b[BONE_AFTER as usize];
-        if b[BONE_SLOT as usize] >= slots
+        if !(0.0..=1.0).contains(&f32::from_bits(b[BONE_INFLUENCE as usize]))
+            || b[BONE_SLOT as usize] >= slots
             || output(b) >= slots
             || (parent != SOFT_NONE && parent as usize >= i)
             || records().take(i).any(|p| output(p) == output(b))
@@ -130,6 +131,14 @@ pub fn cloth_holds(words: &[u32], slots: u32) -> bool {
         next += count;
         for i in first..next {
             let b = bone(i);
+            let weight = f32::from_bits(b[BONE_INFLUENCE as usize]);
+            if weight == -1.0 {
+                if i != first && f32::from_bits(bone(i - 1)[BONE_INFLUENCE as usize]) != -1.0 {
+                    return false;
+                }
+            } else if !(0.0..=1.0).contains(&weight) {
+                return false;
+            }
             let slot = b[BONE_SLOT as usize];
             if slot >= slots
                 || (0..i).any(|j| bone(j)[BONE_SLOT as usize] == slot)

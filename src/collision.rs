@@ -32,6 +32,8 @@ pub struct Collider {
 /// Errors returned when preparing articulated cloth contacts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DrapeError {
+    /// Articulated contact needs a full-strength display pose.
+    Influence,
     /// Supply at least one root and one collider.
     Empty,
     /// The selection contains a missing or non-root bone.

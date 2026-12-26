@@ -56,3 +56,19 @@ node tools/lab/web/check.mjs
 ```
 
 The lab has a separate Cargo workspace. Its [allocation counter](../../docs/PERFORMANCE.md) and [D3D11 bindings](../../docs/REPLAY.md#shader-replay) stay out of both libraries and the browser build.
+
+## Replay a hierarchy
+
+From the repository root, build the release binary and generate nine synthetic motions. On Windows append `.exe` to the binary path.
+
+```sh
+cargo build --manifest-path tools/lab/Cargo.toml --release --locked --offline --bin hierarchy
+python tools/lab/compare.py tools/lab/target/release/hierarchy target/comparison 0.5
+tools/lab/target/release/hierarchy rig.csv 0.5 < poses.csv > motion.csv
+```
+
+The optional last argument is static influence, default 1. See `compare.py` for both CSV headers. Rows in the rig assign consecutive slots from zero. Each row defines a spring, cloth segment or capsule in metres. Parents use earlier indices, roots use `-`. Groups have independent histories. Capsules affect cloth in the same group. The lab uses the Soft preset and 2 Hz chains with 0.4 damping and a 0.6 radian cone.
+
+Supply one complete palette per increasing microsecond timestamp, in slot order. Use world-space skin transforms with travel included once. Repeat the same reset bit on every row. Use 1 for a new instance and 0 otherwise.
+
+The script writes 60 Hz traces, a chart and a summary at four fixed rates and uneven timing (0). Lag is the phase difference at 2 Hz for the loop. Settling is the last sample above 0.5 mm after one second, capped by clip length. Penetration measures tip depth inside the synthetic capsule. The orbit case holds the world pose fixed. It cannot verify camera extraction.

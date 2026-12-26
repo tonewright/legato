@@ -118,8 +118,10 @@ pub mod soft {
         BONE_STRETCH = 11;
         /// Word offset for additive destination or SOFT_NONE.
         BONE_ADDS = 12;
+        /// Word offset for display influence.
+        BONE_INFLUENCE = 13;
         /// Words per spring record.
-        SOFT_BONE_WORDS = 13;
+        SOFT_BONE_WORDS = 14;
         /// Word offset for current displacement.
         KEPT_WAY = 0;
         /// Word offset for spring velocity.
@@ -202,8 +204,10 @@ pub mod cloth {
         BONE_SPRING = 13;
         /// Word offset for root of this chain.
         BONE_ROOT = 18;
+        /// Word offset for display influence, minus one for an untouched prefix.
+        BONE_INFLUENCE = 19;
         /// Words per cloth bone.
-        CLOTH_BONE_WORDS = 19;
+        CLOTH_BONE_WORDS = 20;
         /// Word offset for first bone in the chain.
         CHAIN_FIRST = 0;
         /// Word offset for bones in the chain.

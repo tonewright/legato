@@ -38,7 +38,7 @@ struct Lever {
 };
 
 struct Spring {
-    float decay, beat, limit, stretch;
+    float decay, beat, limit, stretch, influence;
     bool directional;
 };
 
@@ -90,6 +90,7 @@ Spring spring_of(uint rec)
     b.beat    = abs(b.beat);
     b.limit   = soft_float(rec + BONE_LIMIT);
     b.stretch = soft_float(rec + BONE_STRETCH);
+    b.influence = soft_float(rec + BONE_INFLUENCE);
     return b;
 }
 
@@ -169,14 +170,14 @@ Moved shown(Spring b, Lever l, float3 way)
     Moved own;
     own.from = own.to = l.from;
     own.m             = float3x3(1, 0, 0, 0, 1, 0, 0, 0, 1);
-    if (b.beat == 0.0 || !(l.size > 0.0)) return own;
+    if (b.influence == 0.0 || b.beat == 0.0 || !(l.size > 0.0)) return own;
     const float3 along = l.along;
     const float  far   = dot(way, along);
     const float3 aside = way - along * far;
     const float  off   = length(aside);
-    const float  turn  = off > 1e-9 * l.size ? b.limit * eased(off / l.size / b.limit) : 0.0;
+    const float  turn  = off > 1e-9 * l.size ? b.influence * b.limit * eased(off / l.size / b.limit) : 0.0;
     const float3 toward = turn > 0.0 ? along * cos(turn) + aside * (sin(turn) / off) : along;
-    const float  size   = b.stretch > 0.0 ? 1.0 + b.stretch * eased(far / l.size / b.stretch) : 1.0;
+    const float  size   = b.stretch > 0.0 ? 1.0 + b.influence * b.stretch * eased(far / l.size / b.stretch) : 1.0;
     const float  thin   = 1.0 / sqrt(size);
     float3x3     grown  = float3x3(along * along.x, along * along.y, along * along.z) * (size - thin);
     grown[0][0] += thin;
@@ -268,11 +269,22 @@ void soft_swing(uint lane, uint now, bool steps, bool earlier, bool fresh, float
 #endif
     // A set's bone is carried only by one before it, so the walk up ends within its length.
     uint up = soft_word(rec + BONE_AFTER);
+    bool passive = spring.influence == 0.0;
     [loop] for (uint k = 0; k < MOST_BONES && up < bones; ++k) {
+        if (passive) passive = soft_float(bone_at(up) + BONE_INFLUENCE) == 0.0;
         const Moved by = gs_moved[up];
         all.m          = mul(by.m, all.m);
         all.to         = by.to + mul(by.m, all.to - by.from);
         up             = soft_word(bone_at(up) + BONE_AFTER);
+    }
+    if (passive) {
+        if (adds != SOFT_NONE) soft_put(lane, adds, none, float3(0, 0, 0));
+#ifdef LEGATO_COPY_INPUT
+        else LEGATO_COPY_INPUT(lane, slot);
+#else
+        else soft_put(lane, slot, skin.m, skin.t);
+#endif
+        return;
     }
     if (adds == SOFT_NONE) {
         soft_put(lane, slot, mul(all.m, skin.m), all.to + mul(all.m, skin.t - all.from));

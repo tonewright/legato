@@ -41,6 +41,7 @@ impl Cloth {
                 w.push(float_word(value)?);
             }
             w.push(place(b.root));
+            w.push(b.influence.to_bits());
         }
         w[CLOTH_CHAIN_AT as usize] = w.len() as u32;
         let roots: Vec<usize> = (0..order.len()).filter(|&at| self.bones[order[at]].after.is_none()).collect();

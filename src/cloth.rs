@@ -185,6 +185,7 @@ pub struct Cloth {
 
 #[derive(Clone, Copy, Debug)]
 struct Bone {
+    influence: f32,
     slot: usize,
     after: Option<usize>,
     carries: bool,
@@ -309,6 +310,7 @@ impl Cloth {
                 return Err(ConfigError::InvalidSwing { bone: at });
             }
             made.push(Bone {
+                influence: 1.0,
                 slot: h.slot,
                 after: h.after,
                 carries: next.is_some(),
@@ -342,8 +344,30 @@ impl Cloth {
         })
     }
 
+    /// Set display influence in definition order. Each weight must be finite and in [0, 1].
+    /// Returns a new definition requiring fresh state, or None for invalid input.
+    /// Articulated draping requires full influence.
+    pub fn with_influence(mut self, weights: &[f32]) -> Option<Self> {
+        if weights.len() != self.bones.len() || !weights.iter().all(|w| (0.0..=1.0).contains(w)) {
+            return None;
+        }
+        if self.laid.is_some() && weights.iter().any(|&w| w != 1.0) {
+            return None;
+        }
+        for (i, &weight) in weights.iter().enumerate() {
+            let carried = self.bones[i].after.is_some_and(|p| self.bones[p].influence >= 0.0);
+            // Negative one preserves an entirely passive prefix byte for byte, even far from the origin.
+            self.bones[i].influence = if weight == 0.0 && !carried { -1.0 } else { weight };
+        }
+        self.id = Identity::default();
+        Some(self)
+    }
+
     /// Build a definition with an articulated contact field. Root indices refer to the bone list.
     pub fn with_drape(mut self, colliders: &[Collider], roots: &[usize]) -> Result<Self, DrapeError> {
+        if self.bones.iter().any(|b| b.influence != 1.0) {
+            return Err(DrapeError::Influence);
+        }
         if roots.is_empty() || colliders.is_empty() {
             return Err(DrapeError::Empty);
         }
@@ -508,6 +532,9 @@ impl Cloth {
             return Ok(());
         }
         for (k, b) in self.bones.iter().enumerate().rev() {
+            if b.influence < 0.0 {
+                continue;
+            }
             let (skin, root) = (out[b.slot].affine(), out[self.bones[b.root].slot].affine());
             let driven = skin.apply(b.joint);
             let joint = b.after.map_or(driven, |a| root.apply(held[a]));
@@ -615,6 +642,17 @@ impl Cloth {
                 state.tips[k],
                 scale(add(state.speeds[k], state.shares[k]), f64::from(state.owed.max(0)) * SECONDS_PER_UNIT),
             );
+            if b.influence <= 0.0 {
+                room.shown.push(if b.influence < 0.0 { aim } else { add(joint, sub(aim, driven)) });
+                continue;
+            }
+            let (target, tip) = if b.influence == 1.0 {
+                (target, tip)
+            } else {
+                let base = add(joint, sub(aim, driven));
+                let w = f64::from(b.influence);
+                (lerp(base, target, w), lerp(base, tip, w))
+            };
             room.shown.push(self.held(b, joint, target, tip, norm(sub(aim, driven)), &room.now.capsules).0);
         }
     }

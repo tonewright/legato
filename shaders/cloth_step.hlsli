@@ -259,7 +259,19 @@ void cloth_swing(uint lane, uint now, uint rows, bool advance, bool earlier)
                     target = gs_held[k - 1] + mul(gs_turn[k - 1], target - joint);
                     joint  = gs_held[k - 1];
                 }
-                gs_held[k] = hung(bone_at(k), joint, target, gs_held[k], 1.0, length(gs_now[k].aim - gs_now[k].joint)).tip;
+                const float weight = cf(bone_at(k) + BONE_INFLUENCE);
+                const float3 span = gs_now[k].aim - gs_now[k].joint;
+                const float3 base = joint + span;
+                if (weight <= 0.0) {
+                    gs_held[k] = weight < 0.0 ? gs_now[k].aim : base;
+                    continue;
+                }
+                float3 tip = gs_held[k];
+                if (weight < 1.0) {
+                    target = lerp(base, target, weight);
+                    tip = lerp(base, tip, weight);
+                }
+                gs_held[k] = hung(bone_at(k), joint, target, tip, 1.0, length(span)).tip;
             }
         }
         GroupMemoryBarrierWithGroupSync();
@@ -283,6 +295,12 @@ void cloth_swing(uint lane, uint now, uint rows, bool advance, bool earlier)
         AllMemoryBarrierWithGroupSync();
     }
     if (!mine) return;
+    if (cf(rec + BONE_INFLUENCE) < 0.0) {
+        const uint slot = cw(rec + BONE_SLOT);
+        const Affine original = row_of(slot, float3(0, 0, 0));
+        cloth_put(slot, original.m, original.t);
+        return;
+    }
     const float3 driven = apply(skin, cvec(rec + BONE_JOINT));
     const float3 joint  = cw(rec + BONE_ROOT) == lane ? driven : apply(root, gs_held[lane - 1]);
     const float3x3 turn = to_matrix(between(mul(skin.m, cvec(rec + BONE_TIP) - cvec(rec + BONE_JOINT)), apply(root, gs_held[lane]) - joint));

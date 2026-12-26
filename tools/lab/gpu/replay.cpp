@@ -115,7 +115,7 @@ int main(int argc, char **argv) {
         }
         std::cout << name << " dispatches " << index << " max absolute error " << peak << " at sample "
                   << worst << " mismatches " << errors << " signed carry events " << neg << std::endl;
-        if (!bin.eof() || bin.gcount() != 0 || index != (name == "soft" ? 244 : 1184)) {
+        if (!bin.eof() || bin.gcount() != 0 || index != (name == "soft" ? 488 : 1184)) {
             std::cerr << "Incomplete fixture " << name << std::endl;
             return 2;
         }

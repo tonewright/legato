@@ -35,7 +35,12 @@ fn record(f: &mut File, p: &Prepared, now: Timestamp, m: u64, which: Frame, rows
 fn main() {
     let limits = Limits { gap: 0.1, jump: 1.0 };
     let mut f = File::create("soft.bin").unwrap();
-    for response in [soft::SpringResponse::Classic, soft::SpringResponse::Directional] {
+    for (response, w) in [
+        (soft::SpringResponse::Classic, 1.),
+        (soft::SpringResponse::Directional, 1.),
+        (soft::SpringResponse::Directional, 0.5),
+        (soft::SpringResponse::Classic, 0.),
+    ] {
         let bones = [soft::Bone {
             slot: 0,
             after: None,
@@ -45,6 +50,7 @@ fn main() {
             adds: Some(1),
         }];
         let d = soft::Soft::new(soft::Config { bones: &bones, limits }).unwrap();
+        let d = d.with_influence(&[w]).unwrap();
         let p = d.prepare_gpu().unwrap();
         let mut s = d.create_state();
         let mut prev = [row(Affine::IDENTITY); 2];
@@ -98,6 +104,7 @@ fn main() {
             limits,
         })
         .unwrap();
+        let d = if zero { d.with_influence(&[0., 0.5, 0.25, 0.75, 1., 0.]).unwrap() } else { d };
         let p = d.prepare_gpu().unwrap();
         let mut s = d.create_state();
         let mut prev = [row(Affine::IDENTITY); 7];

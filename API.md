@@ -1,6 +1,21 @@
-# Legato 0.2.0 API
+# Legato 0.3.0 API
 
-**Frozen for integration · Unreleased** · [Add the dependency](docs/DEPENDENCIES.md) · [Prepare a rig](docs/BOUNDARIES.md) · [GPU setup](docs/GPU.md)
+**Development contract · Unreleased** · [Add the dependency](docs/DEPENDENCIES.md) · [Prepare a rig](docs/BOUNDARIES.md) · [GPU setup](docs/GPU.md)
+
+## Optional influence
+
+Apply `with_influence(&[0.0, 0.5, 1.0])` to a three-bone `Soft` or `Cloth` before creating state.
+Supply one finite `f32` from zero to one per definition entry. Invalid inputs return `None`.
+Omit the call for full motion. A changed definition needs fresh history.
+
+- Springs scale the bounded angle and length change. A zero-weight child still follows a moving parent.
+- Cloth blends the predicted tip toward the animated segment before contact and length projection.
+  A passive prefix keeps its input. Capsules or the cone limit can dominate intermediate weights.
+  Articulated draping requires full weights. A mixed definition returns `DrapeError::Influence` from `with_drape`.
+- Weights control the visible response. They do not change the simulation clock, stiffness or damping.
+  Both history frames use the same static weights. Recreate state on re-entry after disabling a set.
+
+Rebuild GPU tables and compile both kernels together. Version 0.2 tables are incompatible.
 
 ## One simulation frame
 
@@ -138,4 +153,4 @@ Use [the same preset](README.md#tuning-a-spring) and fresh state for each replay
 
 The freeze covers both crates' public signatures, fields, variants, frame semantics, shader callbacks, entry points and packed layouts. Patches preserve this contract. Breaking changes require a new minor version and migration notes. Rust binary compatibility is not guaranteed.
 
-`python tools/check.py` compares source declarations with the [snapshot](docs/api-0.2.0.txt). Use [contract tests](tests/api.rs) and [replays](docs/REPLAY.md) to verify behavior.
+`python tools/check.py` compares source declarations with the [snapshot](docs/api-0.3.0.txt). Use [contract tests](tests/api.rs) and [replays](docs/REPLAY.md) to verify behavior.
