@@ -43,6 +43,10 @@ Compare current and previous poses against the CPU. Include late rows, scaled se
 
 ## Optional observations
 
+Define `LEGATO_OBSERVE_JUMP(now)` to record a jump for later submissions at the same timestamp.
+Lane zero calls it once per dispatch that detects a jump. Write only to separate host metadata.
+Keep the reset active for late rows and clear it on the next timestamp.
+
 Define `LEGATO_OBSERVE_STEP(lane, spring, lever, own, added)` before including the spring kernel. It reports local motion before parent transforms and skinning. It runs only on new steps for active springs with a nonzero lever. The hook must neither synchronize the group nor modify simulation state.
 
 ## Display influence in 0.3

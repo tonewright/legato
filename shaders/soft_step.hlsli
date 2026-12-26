@@ -215,6 +215,9 @@ void soft_swing(uint lane, uint now, bool steps, bool earlier, bool fresh, float
         }
     }
     AllMemoryBarrierWithGroupSync();
+#ifdef LEGATO_OBSERVE_JUMP
+    if (lane == 0 && gs_jumped != 0) LEGATO_OBSERVE_JUMP(now);
+#endif
     Spring spring = (Spring)0;
     Lever  lever  = (Lever)0;
     if (mine) {
