@@ -16,5 +16,5 @@ bool soft_row(uint s, out Affine skin) {
 }
 void soft_put(uint lane, uint s, float3x3 m, float3 t) { write_row(s, m, t); }
 [numthreads(32, 1, 1)] void main(uint lane : SV_GroupIndex) {
-    soft_swing(lane, src.Load(0), src.Load(4) != 0, src.Load(8) != 0, false, float3(0, 0, 0));
+    soft_swing(lane, src.Load(0), src.Load(4) != 0, src.Load(8) != 0, false, float3(asfloat(src.Load(24)), 0, 0));
 }

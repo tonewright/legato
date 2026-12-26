@@ -211,7 +211,7 @@ void soft_swing(uint lane, uint now, bool steps, bool earlier, bool fresh, float
         held = soft_row(slot, skin);
         if (held) {
             tip = apply(skin, soft_vec(rec + BONE_TIP));
-            if (steps && h.stood != NOTHING && length(tip - h.tip) > soft_float(SOFT_JUMP)) InterlockedOr(gs_jumped, 1);
+            if (steps && h.stood != NOTHING && length(tip - h.tip + travel) > soft_float(SOFT_JUMP)) InterlockedOr(gs_jumped, 1);
         }
     }
     AllMemoryBarrierWithGroupSync();

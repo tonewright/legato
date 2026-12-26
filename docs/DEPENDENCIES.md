@@ -4,7 +4,14 @@ Use Rust 1.95 or later. Both crates are available from Git. Registry publication
 
 ## Cargo.toml
 
-This example pins a [verified 0.2.0 revision](https://github.com/tonewright/legato/commit/dace53570f68c5b9de4138b5bba659d444874881). The SSH URL requires repository access.
+For 0.3 development, point Cargo at a local checkout of this branch.
+
+```toml
+[dependencies]
+legato = { path = "../legato" }
+```
+
+For stable builds, this example pins a [verified 0.2.0 revision](https://github.com/tonewright/legato/commit/dace53570f68c5b9de4138b5bba659d444874881). The SSH URL requires repository access.
 
 ```toml
 [dependencies]

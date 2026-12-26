@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 """Replay synthetic metre-space poses, archive the CSV and plot tip motion."""
+from array import array
 import csv
 import io
 import math
@@ -59,6 +60,26 @@ def clip(case, rate):
     return "\n".join(data) + "\n"
 
 
+def contacts(data):
+    """Transform the rig's capsules with the same palette the solver receives."""
+    rig = list(csv.DictReader(io.StringIO(RIG)))
+    frames = {}
+    for pose in csv.DictReader(io.StringIO(data)):
+        link = rig[int(pose["slot"])]
+        if link["kind"] != "capsule":
+            continue
+        matrix = [array("f", (float(pose[f"m{i}{j}"]) for j in range(4))) for i in range(3)]
+
+        def endpoint(prefix):
+            point = [float(link[prefix + k]) for k in "xyz"] + [1.]
+            return tuple(sum(a*b for a, b in zip(row, point)) for row in matrix)
+
+        scale = max(math.hypot(*axis) for axis in list(zip(*matrix))[:3])
+        key = pose["time_us"], link["group"]
+        frames.setdefault(key, []).append((endpoint("j"), endpoint("t"), scale * float(link["radius"])))
+    return frames
+
+
 def stats(rows):
     times = [int(r["time_us"]) / 1000 for r in rows]
     offsets = [float(r["offset_mm"]) for r in rows]
@@ -75,11 +96,13 @@ def stats(rows):
     if rows[0]["mode"] == "cloth":
         for r in rows:
             x, y, z = (float(r[k]) for k in "xyz")
-            a, b, c = map(float, r["capsule"])
-            v = (x - a, y - b, z - c)
-            axis = r["axis"]
-            along = max(0, min(.15, sum(p * q for p, q in zip(v, axis))))
-            depth = max(depth, .025 - math.dist(v, [along * k for k in axis]))
+            for start, end, radius in r["contacts"]:
+                v = [p - a for p, a in zip((x, y, z), start)]
+                axis = [b - a for a, b in zip(start, end)]
+                length2 = sum(q*q for q in axis)
+                along = sum(p*q for p, q in zip(v, axis)) / length2 if length2 else 0
+                fraction = max(0, min(1, along))
+                depth = max(depth, radius - math.dist(v, [fraction * k for k in axis]))
     return round(peak, 6), round(last, 3), lag, round(depth * 1000, 6)
 
 
@@ -117,16 +140,11 @@ def run(exe, folder, weight):
             result = subprocess.run([exe, str(rig), weight], input=data, text=True, capture_output=True, check=True)
             if rate == 60:
                 (folder / f"{case}.csv").write_text(result.stdout, encoding="utf-8")
+            frames = contacts(data)
             for r in csv.DictReader(io.StringIO(result.stdout)):
-                t = int(r["time_us"]) / 1e6
-                angle = math.pi * min(t, 1) if case == "turn" else .55 if case == "land" else 0
-                c, s = math.cos(angle), math.sin(angle)
                 slot = int(r["slot"])
-                if slot in (2, 3):
-                    if slot == 2:
-                        capsule = (float(r["off_x"]) + .04*c, 0, float(r["off_z"]) - .04*s)
-                    r["capsule"] = capsule
-                    r["axis"] = (-s, 0, -c)
+                if r["mode"] == "cloth":
+                    r["contacts"] = frames.get((r["time_us"], r["group"]), ())
                 r.update(rate=rate, case=case)
                 series.setdefault((case,rate,slot,r["mode"]), []).append(r)
     with (folder / "summary.csv").open("w", newline="") as stream:

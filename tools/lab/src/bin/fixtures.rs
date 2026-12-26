@@ -13,7 +13,17 @@ fn row(a: Affine) -> Row {
 // One 8 KiB record per dispatch. Word offsets are shared with gpu/rows.hlsli and replay.cpp.
 // 0 controls, 8 packed definition, 512 persistent history, 1024 input, 1536 CPU reference.
 #[allow(clippy::too_many_arguments)]
-fn record(f: &mut File, p: &Prepared, now: Timestamp, m: u64, which: Frame, rows: &[Row], out: &[Row], reset: bool) {
+fn record(
+    f: &mut File,
+    p: &Prepared,
+    now: Timestamp,
+    m: u64,
+    travel_x: f32,
+    which: Frame,
+    rows: &[Row],
+    out: &[Row],
+    reset: bool,
+) {
     let mut w = [0u32; 2048];
     assert_eq!(rows.len(), out.len());
     assert!((1..=32).contains(&rows.len()));
@@ -24,6 +34,7 @@ fn record(f: &mut File, p: &Prepared, now: Timestamp, m: u64, which: Frame, rows
     w[3] = m as u32;
     w[4] = rows.len() as u32;
     w[5] = reset as u32;
+    w[6] = travel_x.to_bits();
     w[8..8 + p.words().len()].copy_from_slice(p.words());
     for (offset, pose) in [(1024, rows), (1536, out)] {
         for (i, v) in pose.iter().flatten().enumerate() {
@@ -57,15 +68,20 @@ fn main() {
         let mut last = 1;
         for k in 0..60 {
             let now = Timestamp::from_micros((1u64 << 32) - 100_000 + k * 16667);
-            let input =
-                [row(Affine { t: [(k.min(8) as f64) * 0.01, 0., 0.], ..Affine::IDENTITY }), row(Affine::IDENTITY)];
+            let x = (k.min(8) as f64) * 0.01 + if k >= 34 { 1.125 } else { 0. };
+            let travel = match k {
+                34 => -1.0,
+                44 => 2.0,
+                _ => 0.0,
+            };
+            let input = [row(Affine { t: [x, 0., 0.], ..Affine::IDENTITY }), row(Affine::IDENTITY)];
             let mask = if k == 12 || k == 18 { 0 } else { 1 };
             for m in if k == 12 { vec![0, 1] } else { vec![mask] } {
-                d.step(&mut s, Pose::new(&input).with_mask(&[m]), now).unwrap();
+                d.step(&mut s, Pose::new(&input).with_mask(&[m]).with_travel([travel, 0., 0.]), now).unwrap();
                 for (which, rows, bits) in [(Frame::Current, input, m), (Frame::Previous, prev, last)] {
                     let mut out = rows;
                     d.evaluate(&s, &mut out, which).unwrap();
-                    record(&mut f, &p, now, bits, which, &rows, &out, k == 0 && which == Frame::Current);
+                    record(&mut f, &p, now, bits, travel as f32, which, &rows, &out, k == 0 && which == Frame::Current);
                 }
             }
             prev = input;
@@ -87,7 +103,7 @@ fn main() {
                         damp: 0.7,
                         cone: 0.8,
                         tip: (j == 1).then_some([x, 0., -0.6]),
-                        ring: (j == 0).then_some(cloth::Ring { id: 0 }),
+                        ring: (j == 0 && !zero).then_some(cloth::Ring { id: 0 }),
                     },
                 });
             }
@@ -129,7 +145,7 @@ fn main() {
             for (which, rows) in [(Frame::Current, input), (Frame::Previous, prev)] {
                 let mut out = rows;
                 d.evaluate(&s, &mut out, which).unwrap();
-                record(&mut f, &p, now, 0, which, &rows, &out, k == 0 && which == Frame::Current);
+                record(&mut f, &p, now, 0, 0., which, &rows, &out, k == 0 && which == Frame::Current);
             }
             prev = input;
         }

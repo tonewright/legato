@@ -79,9 +79,9 @@ The [runner](../tools/lab/gpu/check.ps1) compiles both kernels with FXC (cs_5_0)
 
 | Device | Kernel | Dispatches | Largest absolute difference | Outside tolerance |
 | --- | --- | ---: | ---: | ---: |
-| Windows WARP | Springs | 488 | 8.20 × 10⁻⁷ | 0 |
-| Windows WARP | Cloth | 1,184 | 3.25 × 10⁻⁶ | 0 |
-| NVIDIA GeForce RTX 4090 | Springs | 488 | 2.84 × 10⁻⁷ | 0 |
-| NVIDIA GeForce RTX 4090 | Cloth | 1,184 | 3.55 × 10⁻⁶ | 0 |
+| Windows WARP | Springs | 488 | 2.01 × 10⁻⁶ | 0 |
+| Windows WARP | Cloth | 1,184 | 4.52 × 10⁻⁶ | 0 |
+| NVIDIA GeForce RTX 4090 | Springs | 488 | 1.78 × 10⁻⁶ | 0 |
+| NVIDIA GeForce RTX 4090 | Cloth | 1,184 | 4.02 × 10⁻⁶ | 0 |
 
-These local runs covered both spring responses, missing and late rows, both frame histories, scaled chains, moving capsules, clock rollover and resets. Cloth ran at 30, 60 and 144 Hz, plus a 60 Hz case with zero gravity and a collapsed segment. Test your own [GPU bindings](GPU.md) separately.
+These local runs covered both spring responses, root travel, missing and late rows, both frame histories, scaled chains, moving capsules, clock rollover and resets. Cloth ran at 30, 60 and 144 Hz, plus a 60 Hz case with independent chains, zero gravity and a collapsed segment. Test your own [GPU bindings](GPU.md) separately.

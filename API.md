@@ -109,7 +109,7 @@ For additive motion, set `Bone::adds` to a separate destination. Legato leaves t
 | --- | --- | --- |
 | `with_rows` | Both | Compact transforms in bone order. Gather the first `bone_count()` entries of `input_slots()`. Cloth still reads contacts from the palette. |
 | `with_mask` | Springs | Available **source slots**, even with compact rows. Keep storage for masked rows. |
-| `with_travel` | Springs | Root displacement since the last frame, only if missing from the pose |
+| `with_travel` | Springs | Root displacement missing from the pose. Velocity and jump detection use the combined tip displacement. |
 | `with_active_colliders` | Cloth | Active **collider indices** in `with_drape` order |
 
 Masks use `u64` words, low bit first. Omit a mask to enable all entries. Missing words disable entries. Always evaluate into a full output palette.
@@ -151,6 +151,6 @@ Use [the same preset](README.md#tuning-a-spring) and fresh state for each replay
 
 `prepare_gpu()` packs and validates one definition. It returns `gpu::Prepared` or `gpu::GpuError`. The host [compiles and dispatches the kernels](docs/GPU.md).
 
-The freeze covers both crates' public signatures, fields, variants, frame semantics, shader callbacks, entry points and packed layouts. Patches preserve this contract. Breaking changes require a new minor version and migration notes. Rust binary compatibility is not guaranteed.
+For released versions the freeze covers both crates' public signatures, fields, variants, frame semantics, shader callbacks, entry points and packed layouts. Patches preserve this contract. Breaking changes require a new minor version and migration notes. Rust binary compatibility is not guaranteed.
 
 `python tools/check.py` compares source declarations with the [snapshot](docs/api-0.3.0.txt). Use [contract tests](tests/api.rs) and [replays](docs/REPLAY.md) to verify behavior.

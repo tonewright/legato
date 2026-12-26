@@ -53,8 +53,10 @@ fn weight_validation_and_history_identity() {
     let mut words = packed.words().to_vec();
     use legato::gpu::cloth::*;
     assert!(holds(&words, 2));
-    words[(CLOTH_HEADER + BONE_INFLUENCE) as usize] = f32::NAN.to_bits();
-    assert!(!holds(&words, 2));
+    for invalid in [f32::NAN, 0.0] {
+        words[(CLOTH_HEADER + BONE_INFLUENCE) as usize] = invalid.to_bits();
+        assert!(!holds(&words, 2));
+    }
 }
 
 #[test]
@@ -127,6 +129,47 @@ fn root_travel_matches_world_motion_and_zero_adds_no_delta() {
         peaks.push(peak);
     }
     assert!(peaks.windows(2).all(|p| p[0] < p[1]));
+}
+
+#[test]
+fn travel_and_local_motion_share_one_jump_threshold() {
+    let d = spring(None);
+    let mut state = d.create_state();
+    let mut step = |i, x, dx| {
+        let input = [Affine { t: [x, 0., 0.], ..Affine::IDENTITY }];
+        d.step(&mut state, Pose::new(&input).with_travel([dx, 0., 0.]), Timestamp::from_micros(i)).unwrap()
+    };
+    assert_eq!(step(0, 0., 0.), Step::New);
+    assert_eq!(step(16667, 1.1, -0.2), Step::Advanced);
+    assert_eq!(step(33334, 1.7, 0.6), Step::Jump);
+    assert_eq!(step(50001, 1.7, 2.), Step::Jump);
+}
+
+#[test]
+fn a_disabled_branch_preserves_unsprung_descendants_until_the_next_spring() {
+    let bones = [0usize, 1, 2, 3].map(|i| soft::Bone {
+        slot: i,
+        after: i.checked_sub(1),
+        joint: [10_000., 0., 0.],
+        tip: [10_000., 0., -0.1],
+        spring: (i % 2 == 0).then(|| Preset::Soft.spring(soft::SpringResponse::Classic)),
+        adds: None,
+    });
+    let d = soft::Soft::new(soft::Config { bones: &bones, limits: LIMITS })
+        .unwrap()
+        .with_influence(&[0., 1., 1., 0.])
+        .unwrap();
+    let mut state = d.create_state();
+    let mut out = [Affine::IDENTITY; 4];
+    for i in 0..4 {
+        let pose = [Affine { t: [0.01 * i.min(2) as f64, 0., 0.], ..Affine::IDENTITY }; 4];
+        d.step(&mut state, Pose::new(&pose), Timestamp::from_micros(i * 16667)).unwrap();
+        out = pose;
+        d.evaluate(&state, &mut out, Frame::Current).unwrap();
+        assert_eq!(out[..2], pose[..2]);
+    }
+    assert_ne!(out[2], out[1]);
+    assert_eq!(out[3], out[2]);
 }
 
 #[test]

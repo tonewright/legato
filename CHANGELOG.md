@@ -3,6 +3,7 @@
 ## 0.3.0 — Unreleased
 
 - Set spring and cloth influence in definition order. Existing definitions retain full response.
+- Spring jump detection now includes root travel once, matching velocity.
 - Rebuild packed GPU definitions. Spring and cloth records now use 14 and 20 words.
 - Replay multiple independent chains and springs with synthetic fixtures in the lab.
 

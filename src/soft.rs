@@ -287,7 +287,7 @@ impl Soft {
         };
         let tips = || self.bones.iter().enumerate().map(|(k, b)| row(k, b.slot).map(|skin| skin.apply(b.tip)));
         let jumped = |tip: Option<Vec3>, h: &Moving| {
-            h.stood != Stood::Nothing && tip.is_some_and(|tip| norm(sub(tip, h.tip)) > self.jump)
+            h.stood != Stood::Nothing && tip.is_some_and(|tip| norm(add(sub(tip, h.tip), travel)) > self.jump)
         };
         let done = match state.time.is_some() {
             false => Step::New,
@@ -417,8 +417,10 @@ impl Soft {
         if weights.len() != self.bones.len() || !weights.iter().all(|w| (0.0..=1.0).contains(w)) {
             return None;
         }
-        for (bone, &weight) in self.bones.iter_mut().zip(weights) {
-            bone.influence = weight;
+        for (i, &weight) in weights.iter().enumerate() {
+            let b = &self.bones[i];
+            let passive = b.beat == 0.0 && b.after.is_some_and(|p| self.bones[p].influence == 0.0);
+            self.bones[i].influence = if passive { 0.0 } else { weight };
         }
         self.id = Identity::default();
         Some(self)

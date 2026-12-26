@@ -132,11 +132,12 @@ pub fn cloth_holds(words: &[u32], slots: u32) -> bool {
         for i in first..next {
             let b = bone(i);
             let weight = f32::from_bits(b[BONE_INFLUENCE as usize]);
+            let passive = i == first || f32::from_bits(bone(i - 1)[BONE_INFLUENCE as usize]) == -1.0;
             if weight == -1.0 {
-                if i != first && f32::from_bits(bone(i - 1)[BONE_INFLUENCE as usize]) != -1.0 {
+                if !passive {
                     return false;
                 }
-            } else if !(0.0..=1.0).contains(&weight) {
+            } else if !(0.0..=1.0).contains(&weight) || (weight == 0.0 && passive) {
                 return false;
             }
             let slot = b[BONE_SLOT as usize];
