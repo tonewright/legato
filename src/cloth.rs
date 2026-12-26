@@ -225,19 +225,41 @@ impl State {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+struct Contact {
+    from: Vec3,
+    to: Vec3,
+    radius: f64,
+    low: Vec3,
+    high: Vec3,
+}
+
+impl Contact {
+    fn new(from: Vec3, to: Vec3, radius: f64) -> Self {
+        let low = std::array::from_fn(|i| from[i].min(to[i]) - radius);
+        let high = std::array::from_fn(|i| from[i].max(to[i]) + radius);
+        Self { from, to, radius, low, high }
+    }
+
+    fn outside(&self, point: Vec3) -> bool {
+        (0..3).any(|i| point[i] < self.low[i] || point[i] > self.high[i])
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 struct Posed {
+    lengths: Vec<f64>,
     joints: Vec<Vec3>,
     aims: Vec<Vec3>,
     pulls: Vec<Vec3>,
-    capsules: Vec<(Vec3, Vec3, f64)>,
+    capsules: Vec<Contact>,
 }
 
 #[derive(Clone, Debug, Default)]
 struct Room {
     now: Posed,
     skins: Vec<Affine>,
-    capsules: Vec<(Vec3, Vec3, f64)>,
+    capsules: Vec<Contact>,
     springs: Vec<Spring>,
     shown: Vec<Vec3>,
     laid: laid::Room,
@@ -416,6 +438,7 @@ impl Cloth {
     pub fn create_state(&self) -> State {
         let (n, round) = (self.bones.len(), self.capsules.len());
         let posed = || Posed {
+            lengths: Vec::with_capacity(n),
             joints: Vec::with_capacity(n),
             aims: Vec::with_capacity(n),
             pulls: Vec::with_capacity(n),
@@ -561,6 +584,8 @@ impl Cloth {
         now.joints.extend(self.bones.iter().zip(&*skins).map(|(b, s)| s.apply(b.joint)));
         now.aims.clear();
         now.aims.extend(self.bones.iter().zip(&*skins).map(|(b, s)| s.apply(b.tip)));
+        now.lengths.clear();
+        now.lengths.extend(now.aims.iter().zip(&now.joints).map(|(&a, &j)| norm(sub(a, j))));
         now.pulls.clear();
         now.pulls.extend(skins.iter().map(|s| sub(self.gravity, mat_vec(&to_matrix(from_matrix(&s.m)), self.gravity))));
         now.capsules.clear();
@@ -569,7 +594,7 @@ impl Cloth {
             // A sphere stays spherical under uniform scale. Use the largest transformed
             // basis length as its circular radius under axis-dependent scale.
             let size = (0..3).map(|i| norm(legato_math::column(&s.m, i))).fold(0.0, f64::max);
-            (s.apply(c.from), s.apply(c.to), c.radius * size)
+            Contact::new(s.apply(c.from), s.apply(c.to), c.radius * size)
         }));
     }
 
@@ -595,7 +620,7 @@ impl Cloth {
                     .capsules
                     .iter()
                     .zip(&room.now.capsules)
-                    .map(|(a, b)| (lerp(a.0, b.0, at), lerp(a.1, b.1, at), b.2)),
+                    .map(|(a, b)| Contact::new(lerp(a.from, b.from, at), lerp(a.to, b.to, at), b.radius)),
             );
             for (k, b) in self.bones.iter().enumerate() {
                 let driven = lerp(state.was.joints[k], room.now.joints[k], at);
@@ -612,8 +637,8 @@ impl Cloth {
                     springs[k].moved(sub(state.tips[k], state.targets[k]), sub(state.speeds[k], moves), push);
                 let free = add(target, off);
                 // Interpolate lengths separately so turning a rigid segment cannot shorten it.
-                let old_length = norm(sub(state.was.aims[k], state.was.joints[k]));
-                let new_length = norm(sub(room.now.aims[k], room.now.joints[k]));
+                let old_length = state.was.lengths[k];
+                let new_length = room.now.lengths[k];
                 let length = old_length + (new_length - old_length) * at;
                 let (tip, hangs, way) = self.held(b, joint, target, free, length, &room.capsules);
                 state.speeds[k] = add(add(moves, gains), scale(sub(tip, free), each));
@@ -653,7 +678,7 @@ impl Cloth {
                 let w = f64::from(b.influence);
                 (lerp(base, target, w), lerp(base, tip, w))
             };
-            room.shown.push(self.held(b, joint, target, tip, norm(sub(aim, driven)), &room.now.capsules).0);
+            room.shown.push(self.held(b, joint, target, tip, room.now.lengths[k], &room.now.capsules).0);
         }
     }
 
@@ -682,12 +707,16 @@ impl Cloth {
         target: Vec3,
         tip: Vec3,
         length: f64,
-        capsules: &[(Vec3, Vec3, f64)],
+        capsules: &[Contact],
     ) -> (Vec3, Vec3, Vec3) {
         let aim = unit(sub(target, joint)).unwrap_or(self.down);
         let length = if length > 1e-12 && length.is_finite() { length } else { b.length };
         let mut tip = tip;
-        for &(a, z, radius) in capsules {
+        for c in capsules {
+            if c.outside(tip) {
+                continue;
+            }
+            let (a, z, radius) = (c.from, c.to, c.radius);
             let near = on_segment(a, z, tip);
             let off = sub(tip, near);
             if norm(off) < radius {

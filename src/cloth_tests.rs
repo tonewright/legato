@@ -386,6 +386,6 @@ fn capsule_radius_uses_the_largest_transformed_axis() {
     for (us, axes, expected) in [(0, [2.0; 3], 0.5), (10_000, [1.0, 4.0, 0.5], 1.0)] {
         rows[1].m = [[axes[0], 0.0, 0.0], [0.0, 0.0, -axes[2]], [0.0, axes[1], 0.0]];
         def.step(&mut state, Pose::new(&rows), Timestamp::from_micros(us)).unwrap();
-        assert_eq!(state.was.capsules[0].2, expected);
+        assert_eq!(state.was.capsules[0].radius, expected);
     }
 }
