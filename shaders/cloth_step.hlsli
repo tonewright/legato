@@ -218,6 +218,7 @@ void cloth_swing(uint lane, uint now, uint rows, bool advance, bool earlier)
                 const float ends = n * length_of - owed;
                 if (lane < chains) swing_chain(lane, time, ticking, saturate(ends / units), saturate((ends - 0.5 * length_of) / units));
                 GroupMemoryBarrierWithGroupSync();
+                if (ring_rows == 0) continue;
                 if (lane < ring_rows) row_sum(lane, 1.0 - keeps);
                 GroupMemoryBarrierWithGroupSync();
                 const uint row = mine ? cw(rec + BONE_ROW) : CLOTH_NONE;

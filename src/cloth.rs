@@ -531,8 +531,12 @@ impl Cloth {
         state.laid = [laid.is_some(), state.laid[0]];
         state.held[0].clear();
         for (b, tip) in self.bones.iter().zip(&room.shown) {
-            let back = room.skins[b.root].inverse().unwrap_or(Affine::IDENTITY);
-            state.held[0].push(back.apply(*tip));
+            // Roots precede their descendants. Reuse each root's scratch slot for its inverse.
+            let root = &mut room.skins[b.root];
+            if b.after.is_none() {
+                *root = root.inverse().unwrap_or(Affine::IDENTITY);
+            }
+            state.held[0].push(root.apply(*tip));
         }
         if done != Step::Advanced {
             let [last, before] = &mut state.held;
