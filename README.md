@@ -1,53 +1,119 @@
-# Legato
+<h1 align="center">Legato</h1>
 
-Legato adds spring and cloth motion to animated skeletons in Rust. Supply a pose and a timestamp. Legato writes updated bone transforms into your output buffer.
+<p align="center">Secondary motion for animated skeletons in Rust.</p>
 
-**0.3.0 · In development** · Rust 1.95 · No external crate dependencies · [GPL-3.0-or-later](LICENSE)
+<p align="center">
+  <a href="https://github.com/tonewright/legato/actions/workflows/check.yml"><img src="https://github.com/tonewright/legato/actions/workflows/check.yml/badge.svg?branch=main&amp;event=push" alt="Check Legato"></a>
+  <img src="https://img.shields.io/badge/Rust-1.95%2B-d9c08a?labelColor=161920" alt="Rust 1.95 or later">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-d9c08a?labelColor=161920" alt="GPL-3.0-or-later"></a>
+</p>
 
-[Install](docs/DEPENDENCIES.md) · [API](API.md) · [Motion lab](tools/lab/README.md) · [GPU guide](docs/GPU.md)
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="tools/lab/README.md">Motion lab</a> ·
+  <a href="API.md">API</a> ·
+  <a href="docs/GPU.md">GPU setup</a> ·
+  <a href="#performance">Performance</a>
+</p>
 
-## Try it locally
+Make a pendant swing after a stop, a braid follow a turn or a hem move around a limb.
+Supply bone transforms and timestamps. Legato writes the result into your pose buffer.
+Run on the CPU without third-party dependencies or compile the HLSL kernels for your renderer.
 
-Run either example from the repository root with the pinned Rust toolchain installed.
+## Choose a solver
 
-```sh
-cargo run --locked --offline --example stop
-cargo run --locked --offline --example chain
+| Motion | Solver | Limit per GPU group |
+| :--- | :--- | :--- |
+| [Jiggle and accessory swing](examples/stop.rs) | `soft::Soft` | **32 entries**, including passive descendants |
+| [Hair, tails and cloth](examples/chain.rs) | `cloth::Cloth` | **128 bones**, 64 capsules and 64 ring rows |
+
+**One mesh can use multiple independent groups.** Split the rig in your application.
+Build one [solver definition per group](docs/GPU.md#limits) and keep separate history
+for each instance. Groups can share read-only colliders. Each group needs exclusive
+access to its output slots during simulation.
+
+- **Springs** — 64 independent entries fit in two groups of 32. Keep parents and descendants together.
+- **Cloth** — 96 independent four-bone strands fit in three groups of 128 bones. Keep whole chains and rings together.
+
+Use the CPU for larger connected sets or [articulated draping](docs/SIMULATION.md#articulated-draping).
+
+## Install
+
+Add the **0.3.0 development build** to `Cargo.toml`, or pin [stable 0.2.0](docs/DEPENDENCIES.md).
+
+```toml
+[dependencies]
+legato = { git = "https://github.com/tonewright/legato", rev = "7558bc0610720e07d7b41db989e51066527a2db3" }
 ```
 
-| Example | What to look for | Solver |
-| --- | --- | --- |
-| [Stop](examples/stop.rs) | An 80 mm pendant keeps moving after its attachment stops. Peak offset is about 10.4 mm. | `soft::Soft` |
-| [Chain](examples/chain.rs) | A hanging segment swings back after an 80 mm sideways move. | `cloth::Cloth` |
+Build the solver once and set [per-bone influence](API.md#optional-influence) if needed.
+Each frame, [step the simulation](API.md#one-simulation-frame) and evaluate on a fresh copy of the animated pose.
 
-Both print CSV. For a visual comparison, [build the offline motion lab](tools/lab/README.md).
+<details>
+<summary><strong>Try it in Rust</strong> · Swing an 80 mm pendant</summary>
 
-[![Motion lab comparing Off, Classic and Directional during a landing](docs/motion-lab.png)](tools/lab/README.md)
-
-## Tuning a spring
-
-Start with `Preset::Soft`. Choose **Classic** for the full impulse or **Directional** to reduce lengthwise motion and soften impacts. Compare them on a hard stop or landing.
+Paste this into `src/main.rs` and run `cargo run`. The pivot moves 10 mm sideways
+and stops. On the third frame, the tip keeps moving.
 
 ```rust
-use legato::{presets::Preset, soft::SpringResponse};
+use legato::math::Affine;
+use legato::presets::Preset;
+use legato::soft::{Bone, Config, Soft, SpringResponse};
+use legato::{Frame, Limits, Pose, Timestamp};
 
-let mut spring = Preset::Soft.spring(SpringResponse::Directional);
-spring.limit = 10_f64.to_radians();
+fn main() {
+    let pendant = Bone {
+        slot: 0, after: None, adds: None,
+        joint: [0.0; 3], tip: [0.0, -0.08, 0.0],
+        spring: Some(Preset::Soft.spring(SpringResponse::Directional)),
+    };
+    let config = Config {
+        bones: &[pendant],
+        limits: Limits { gap: 0.1, jump: 1.0 },
+    };
+    let solver = Soft::new(config).unwrap().with_influence(&[0.5]).unwrap();
+    let mut state = solver.create_state();
+
+    for (us, x) in [(0, 0.0), (16_667, 0.01), (33_333, 0.01)] {
+        let pose = [Affine { t: [x, 0.0, 0.0], ..Affine::IDENTITY }];
+        solver.step(&mut state, Pose::new(&pose), Timestamp::from_micros(us)).unwrap();
+        let mut output = pose;
+        solver.evaluate(&state, &mut output, Frame::Current).unwrap();
+        println!("{:.1} mm", output[0].apply(pendant.tip)[0] * 1000.0);
+    }
+}
 ```
 
-| Preset | Period | Settle to 5% | Angle limit | Stretch |
-| --- | ---: | ---: | ---: | ---: |
-| Firm | 0.20 s | 0.23 s | 8° | 0% |
-| Soft | 0.26 s | 0.30 s | 22° | 0% |
-| Elastic | 0.22 s | 0.60 s | 18° | 12% |
-| Heavy | 0.42 s | 0.48 s | 14° | 0% |
+The tip reaches **14.0 mm** at half [influence](API.md#optional-influence).
+Change `0.5` to `0.0` for animation alone (10.0 mm) or `1.0` for full motion (18.0 mm).
 
-Elastic and Heavy are provisional. See [tuning and troubleshooting](docs/SIMULATION.md) or [compare the measured responses](docs/REPLAY.md).
+</details>
 
-## Integrate Legato
+## Tune a spring
 
-1. [Add the Git dependency](docs/DEPENDENCIES.md) and [prepare your rig](docs/BOUNDARIES.md).
-2. [Build the solver and run the frame loop](API.md). Keep one state per instance.
-3. For GPU execution, [compile the HLSL kernels](docs/GPU.md). CPU use requires no graphics SDK.
+Start with [`Preset::Soft`](docs/SIMULATION.md#springs). **Classic** applies the full impulse.
+**Directional** softens large impacts and reduces motion along the bone.
+In the [60 Hz replay](docs/REPLAY.md), both peaked at 3.92 mm during a walk.
+On landing, Directional reduced the peak from 13.75 mm to 10.70 mm.
 
-[Benchmarks](docs/PERFORMANCE.md) · [Verification](docs/REPLAY.md#standalone-verification) · [Contributing](CONTRIBUTING.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Provenance](docs/PROVENANCE.md) · [Security](SECURITY.md)
+[![Peak tip displacement across five motions and rebound after landing at 60 Hz](docs/response.svg)](docs/REPLAY.md)
+
+## Performance
+
+| Synthetic workload at 60 Hz | Median time |
+| :--- | ---: |
+| CPU · 32 directional springs | 11.46 µs |
+| CPU · 1,024 directional springs | 332.48 µs |
+| CPU · 128 cloth segments and one capsule | 37.62 µs |
+| GPU · 384 spring entries in 12 groups | 10.11–27.46 µs |
+| GPU · 384 cloth bones in 3 groups | 29.66–29.89 µs |
+
+**CPU** · Times include pose preparation, simulation and evaluation on one i9-13900KF thread.
+[All 24 cases](docs/PERFORMANCE.md) ran without heap allocations after warm-up.
+
+**GPU** · Ranges show [run medians](docs/PERFORMANCE.md#gpu-timings) on an RTX 4090
+for a step and a previous-frame read. They exclude scheduling, transfers and rendering.
+
+## Project
+
+[Rig setup](docs/BOUNDARIES.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Source credits](docs/PROVENANCE.md)

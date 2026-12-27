@@ -9,7 +9,17 @@ The host compiles HLSL, binds buffers, schedules compute work and synchronizes r
 | [`soft_swing`](../shaders/soft_step.hlsli) | 1–32 | 32 | Gap must fit in `u32` microseconds |
 | [`cloth_swing`](../shaders/cloth_step.hlsli) | 1–128 | 128 | 64 capsules, 64 shared rows, no articulated draping |
 
-Slots must be below `u32::MAX`. If `prepare_gpu()` returns [`GpuError`](../src/gpu.rs), use the CPU or split independent groups. Keep connected chains together.
+Slots must be below `u32::MAX`. If `prepare_gpu()` returns [`GpuError`](../src/gpu.rs), the host can use the CPU.
+
+For springs, count every `soft::Bone` in the definition, including children that inherit motion
+without a spring of their own. Keep parents and descendants together. Two independent sets of 24
+entries fit in separate groups. A single connected set of 48 requires the CPU.
+
+For larger rigs the host can partition independent chains before packing. For example, 96 independent
+four-bone strands fit in three groups of 32 strands each. Build one `Cloth` definition per group,
+remap parent indices within that group and keep one state per instance of each group.
+Keep a chain and all roots linked by a ring in the same group. Groups can read the same animated
+colliders. Give each group distinct output slots and keep those slots out of other groups' inputs.
 
 ## Tables and storage
 
