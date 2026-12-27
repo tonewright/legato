@@ -1,29 +1,59 @@
-# Legato
+<h1 align="center">Legato</h1>
 
-[![Check Legato](https://github.com/tonewright/legato/actions/workflows/check.yml/badge.svg?branch=main&event=push)](https://github.com/tonewright/legato/actions/workflows/check.yml)
-[![License GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
+<p align="center">Secondary motion for animated skeletons in Rust.</p>
 
-Add secondary motion to animated skeletons in Rust. Let a pendant swing after a stop,
-a braid follow a turn or a skirt move around a limb. You supply bone transforms and
-timestamps. Legato writes the result into your pose buffer.
+<p align="center">
+  <a href="https://github.com/tonewright/legato/actions/workflows/check.yml"><img src="https://github.com/tonewright/legato/actions/workflows/check.yml/badge.svg?branch=main&amp;event=push" alt="Check Legato"></a>
+  <img src="https://img.shields.io/badge/Rust-1.95%2B-d9c08a?labelColor=161920" alt="Rust 1.95 or later">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-d9c08a?labelColor=161920" alt="GPL-3.0-or-later"></a>
+</p>
 
-Run on the CPU with no third-party dependencies, or compile the [HLSL kernels](docs/GPU.md)
-for your renderer. Try both solvers in the [offline motion lab](tools/lab/README.md).
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="tools/lab/README.md">Motion lab</a> ·
+  <a href="API.md">API</a> ·
+  <a href="docs/GPU.md">GPU setup</a> ·
+  <a href="#performance">Performance</a>
+</p>
+
+Make a pendant swing after a stop, a braid follow a turn or a hem move around a limb.
+Supply bone transforms and timestamps. Legato writes the result into your pose buffer.
+Run on the CPU without third-party dependencies or compile the HLSL kernels for your renderer.
+
+## Choose a solver
+
+| Motion | Solver | Limit per GPU group |
+| :--- | :--- | :--- |
+| [Jiggle and accessory swing](examples/stop.rs) | `soft::Soft` | **32 entries**, including passive descendants |
+| [Hair, tails and cloth](examples/chain.rs) | `cloth::Cloth` | **128 bones**, 64 capsules and 64 ring rows |
+
+**One mesh can use multiple independent groups.** Split the rig in your application.
+Build one [solver definition per group](docs/GPU.md#limits) and keep separate history
+for each instance. Groups can share read-only colliders. Each group needs exclusive
+access to its output slots during simulation.
+
+- **Springs** — 64 independent entries fit in two groups of 32. Keep parents and descendants together.
+- **Cloth** — 96 independent four-bone strands fit in three groups of 128 bones. Keep whole chains and rings together.
+
+Use the CPU for larger connected sets or [articulated draping](docs/SIMULATION.md#articulated-draping).
 
 ## Install
 
-Use Rust 1.95 or later. This Git revision pins the **0.3.0 development build**.
-For the stable 0.2.0 revision, see [dependencies](docs/DEPENDENCIES.md).
+Add the **0.3.0 development build** to `Cargo.toml`, or pin [stable 0.2.0](docs/DEPENDENCIES.md).
 
 ```toml
 [dependencies]
 legato = { git = "https://github.com/tonewright/legato", rev = "7558bc0610720e07d7b41db989e51066527a2db3" }
 ```
 
-## Swing a pendant
+Build the solver once and set [per-bone influence](API.md#optional-influence) if needed.
+Each frame, [step the simulation](API.md#one-simulation-frame) and evaluate on a fresh copy of the animated pose.
 
-Move an 80 mm pendant 10 mm sideways, then stop. The pivot stays in place on the
-third frame while the tip keeps moving. Paste this into `src/main.rs` and run `cargo run`.
+<details>
+<summary><strong>Try it in Rust</strong> · Swing an 80 mm pendant</summary>
+
+Paste this into `src/main.rs` and run `cargo run`. The pivot moves 10 mm sideways
+and stops. On the third frame, the tip keeps moving.
 
 ```rust
 use legato::math::Affine;
@@ -54,39 +84,36 @@ fn main() {
 }
 ```
 
-With half influence, the tip reaches **14.0 mm**. Change `0.5` to `0.0` for the
-animated pose alone (10.0 mm) or `1.0` for the full response (18.0 mm).
+The tip reaches **14.0 mm** at half [influence](API.md#optional-influence).
+Change `0.5` to `0.0` for animation alone (10.0 mm) or `1.0` for full motion (18.0 mm).
 
-Build the solver once and keep one state per instance. In the [frame loop](API.md#one-simulation-frame),
-step once and evaluate on a fresh copy of the animation.
+</details>
 
-## Choose a solver
+## Tune a spring
 
-| Motion | Solver | Entries per GPU group | Example |
-| --- | --- | ---: | --- |
-| Jiggle and accessory swing | `soft::Soft` | 32 | [Measure a stop](examples/stop.rs) |
-| Hair, tails or hems with linked segments and capsule contacts | `cloth::Cloth` | 128 | [Swing a chain](examples/chain.rs) |
-
-The host can schedule multiple [GPU groups](docs/GPU.md#limits) on one mesh.
-For example, 384 independent cloth bones fit in three groups of 128.
-Each spring group counts passive descendants toward its 32 entries.
-The CPU can handle larger connected sets.
-
-Both solvers accept [per-bone influence](API.md#optional-influence). On a three-bone
-braid, `with_influence(&[0.0, 0.5, 1.0])` keeps the root on the animation and gives
-the tip full response. Set weights when you build the rig. Articulated draping requires full influence.
-
-## Tuning a spring
-
-Start with `Preset::Soft`. **Classic** applies the full impulse. **Directional**
-softens large impacts and reduces motion along the bone. In an 80 mm test rig,
-both modes peaked at 3.92 mm during a walk. On landing, Directional reduced the
-peak from 13.75 mm to 10.70 mm.
+Start with [`Preset::Soft`](docs/SIMULATION.md#springs). **Classic** applies the full impulse.
+**Directional** softens large impacts and reduces motion along the bone.
+In the [60 Hz replay](docs/REPLAY.md), both peaked at 3.92 mm during a walk.
+On landing, Directional reduced the peak from 13.75 mm to 10.70 mm.
 
 [![Peak tip displacement across five motions and rebound after landing at 60 Hz](docs/response.svg)](docs/REPLAY.md)
 
-[Spring presets](docs/SIMULATION.md#springs) · [Replay the measurements](docs/REPLAY.md) · [CPU benchmarks](docs/PERFORMANCE.md)
+## Performance
+
+| Synthetic workload at 60 Hz | Median time |
+| :--- | ---: |
+| CPU · 32 directional springs | 11.46 µs |
+| CPU · 1,024 directional springs | 332.48 µs |
+| CPU · 128 cloth segments and one capsule | 37.62 µs |
+| GPU · 384 spring entries in 12 groups | 10.11–27.46 µs |
+| GPU · 384 cloth bones in 3 groups | 29.66–29.89 µs |
+
+**CPU** · Times include pose preparation, simulation and evaluation on one i9-13900KF thread.
+[All 24 cases](docs/PERFORMANCE.md) ran without heap allocations after warm-up.
+
+**GPU** · Ranges show [run medians](docs/PERFORMANCE.md#gpu-timings) on an RTX 4090
+for a step and a previous-frame read. They exclude scheduling, transfers and rendering.
 
 ## Project
 
-[API](API.md) · [Rig setup](docs/BOUNDARIES.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Source credits](docs/PROVENANCE.md)
+[Rig setup](docs/BOUNDARIES.md) · [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Source credits](docs/PROVENANCE.md)
