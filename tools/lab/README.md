@@ -13,6 +13,8 @@ python tools/lab/web/build.py
 
 Open **`target/web/legato.html`** in a browser. The file works offline without a server.
 
+![Landing at 60 Hz with the pendant simulation off, Classic and Directional](../../docs/motion-lab.png)
+
 ## Try two comparisons
 
 1. **Pendant** — Select Landing at 60 Hz. Pause at 0.60 s. With the default settings, Classic moves the tip about 17.3 mm and Directional about 10.6 mm. Switch to Hard stop to see a smaller difference.
