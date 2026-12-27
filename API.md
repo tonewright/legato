@@ -145,7 +145,7 @@ Invalid definitions return the solver's `ConfigError`. Wrong state, missing rows
 
 ## Comparing responses
 
-Use [the same preset](README.md#tuning-a-spring) and fresh state for each replay. See [diagnostics and measurements](docs/SIMULATION.md#measure-one-bone) for `isolate` and `Probe`.
+Use [the same preset](docs/SIMULATION.md#springs) and fresh state for each replay. See [diagnostics and measurements](docs/SIMULATION.md#measure-one-bone) for `isolate` and `Probe`.
 
 ## GPU and version policy
 

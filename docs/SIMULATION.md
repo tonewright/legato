@@ -6,7 +6,17 @@ Start with the [frame loop](../API.md#one-simulation-frame). To compare settings
 
 A spring reacts to **changes in tip velocity**. The first sample sets the position. The second estimates velocity. A sudden stop on the third sample produces a visible rebound.
 
-Choose a [preset](../README.md#tuning-a-spring), then change one value at a time.
+Start with `Preset::Soft` for a fixed-length spring. Choose a [preset](../src/presets.rs)
+for the motion you want, then change one value at a time.
+
+| Preset | Motion | Period | Settle to 5% | Angle limit | Stretch |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Firm | Short, narrow swing | 0.20 s | 0.23 s | 8° | 0% |
+| Soft | Wider swing | 0.26 s | 0.30 s | 22° | 0% |
+| Elastic | Longer rebound with stretch | 0.22 s | 0.60 s | 18° | 12% |
+| Heavy | Slow swing | 0.42 s | 0.48 s | 14° | 0% |
+
+Elastic and Heavy are provisional.
 
 | Goal | Change |
 | --- | --- |

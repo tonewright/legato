@@ -4,18 +4,18 @@ Use Rust 1.95 or later. Both crates are available from Git. Registry publication
 
 ## Cargo.toml
 
-For 0.3 development, point Cargo at a local checkout of this branch.
+For 0.3 development, use the [pinned Git revision](../README.md#install) or a local checkout.
 
 ```toml
 [dependencies]
 legato = { path = "../legato" }
 ```
 
-For stable builds, this example pins a [verified 0.2.0 revision](https://github.com/tonewright/legato/commit/dace53570f68c5b9de4138b5bba659d444874881). The SSH URL requires repository access.
+For stable builds, pin the [verified 0.2.0 revision](https://github.com/tonewright/legato/commit/dace53570f68c5b9de4138b5bba659d444874881).
 
 ```toml
 [dependencies]
-legato = { git = "ssh://git@github.com/tonewright/legato.git", rev = "dace53570f68c5b9de4138b5bba659d444874881" }
+legato = { git = "https://github.com/tonewright/legato", rev = "dace53570f68c5b9de4138b5bba659d444874881" }
 ```
 
 Run `cargo check`, then try the [frame loop](../API.md#one-simulation-frame).
