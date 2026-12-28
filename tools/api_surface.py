@@ -3,12 +3,16 @@
 
 """Source-level review guard for the workspace's declaration style.
 
-Collect signatures, public fields, variants, derives, layout macros and shader
-callbacks. This runs without Cargo. It does not infer types or expand Rust macros.
+Collect signatures, public fields, variants, derives, layout macros, shader
+callbacks and the macros a host can define. This runs without Cargo. It does not infer types or expand Rust macros.
 """
 
 from pathlib import Path
 import re
+
+
+HOST_STRUCTS = ("Affine", "Spring", "Lever", "Moved")
+INTERNAL_MACROS = ("LEGATO_DRIVE_MATH", "LEGATO_SKIP_PARENTS")
 
 
 def header_pairs(source):
@@ -39,9 +43,18 @@ def declarations(source):
     lines = [line.split("//", 1)[0].rstrip() for line in source.splitlines()]
     owner = ""
     for i, line in enumerate(lines):
+        if line.startswith("impl_error!("):
+            invocation = line
+            while not invocation.endswith(";"):
+                i += 1
+                if i == len(lines):
+                    raise ValueError("unclosed impl_error! invocation")
+                invocation += lines[i].strip()
+            yield compact(invocation.replace(",", ", "))
+            continue
         if line.startswith("impl"):
             owner = compact(line.split("{", 1)[0])
-            if " for " in owner or line.startswith("impl_error!("):
+            if " for " in owner:
                 yield owner
         elif line == "}":
             owner = ""
@@ -92,12 +105,22 @@ def snapshot(root):
             items = list(declarations(path.read_text(encoding="utf-8")))
             if items:
                 sections.append([path.relative_to(root).as_posix(), *items])
-    for path in sorted((root / "shaders").glob("*_step.hlsli")):
+    entries = list((root / "shaders").glob("*_step.hlsli"))
+    common = root / "shaders/soft_common.hlsli"
+    if common.exists():
+        entries.append(common)
+    for path in sorted(entries):
         signatures = [
             compact(s) for s in path.read_text(encoding="utf-8").splitlines()
             if re.fullmatch(r"\w+\s+\w+\(.*\);|void \w+_swing\(.*\)", s)
         ]
         sections.append([path.relative_to(root).as_posix(), *signatures])
+    # Every macro a host may define before including a kernel, and the structs its hooks receive.
+    text = "\n".join(p.read_text(encoding="utf-8") for p in sorted((root / "shaders").glob("*.hlsli")))
+    springs = "".join((root / "shaders" / f).read_text(encoding="utf-8") for f in ("drive_math.hlsli", "soft_common.hlsli"))
+    sections.append(["shader structs", *(compact(re.search(rf"^struct {name} {{.*?^}};", springs, re.M | re.S)[0])
+                                         for name in HOST_STRUCTS)])
+    sections.append(["shader macros", *sorted(set(re.findall(r"\bLEGATO_\w+", text)) - set(INTERNAL_MACROS))])
     for path in sorted((root / "shaders").glob("*_table.hlsli")):
         constants = [compact(s) for s in path.read_text(encoding="utf-8").splitlines() if s.startswith("static const uint ")]
         sections.append([path.relative_to(root).as_posix(), *constants])

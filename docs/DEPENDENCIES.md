@@ -8,7 +8,7 @@ Pin the release tag. Cargo resolves both crates from the same commit.
 
 ```toml
 [dependencies]
-legato = { git = "https://github.com/tonewright/legato", tag = "v0.3.0" }
+legato = { git = "https://github.com/tonewright/legato", tag = "v0.4.0" }
 ```
 
 For a local checkout beside your project, use a path instead.
@@ -27,7 +27,7 @@ Run `cargo check`, then try the [frame loop](../API.md#one-simulation-frame).
 
 ```toml
 [dependencies]
-legato-math = { git = "https://github.com/tonewright/legato", tag = "v0.3.0" }
+legato-math = { git = "https://github.com/tonewright/legato", tag = "v0.4.0" }
 ```
 
 Both crates use the standard library. The only Cargo dependency is the local math crate.
@@ -39,4 +39,4 @@ Both crates use the standard library. The only Cargo dependency is the local mat
 | [Source checks](../CONTRIBUTING.md) and benchmark chart | Python 3.11+ |
 | [Browser demo](../tools/lab/README.md) | Python 3.11+ and the WebAssembly target |
 | [GPU integration](GPU.md) | Your HLSL compiler and graphics API |
-| [D3D11 replay](REPLAY.md#shader-replay) | Windows, PowerShell 7, MSVC and Windows SDK |
+| [D3D11 replay](REPLAY.md#shader-replay) | Windows, MSVC and Windows SDK |

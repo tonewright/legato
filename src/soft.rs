@@ -4,6 +4,8 @@
 //! Damped springs that follow the animated tips of a skeleton. The response stiffens near the angular
 //! limit. The optional GPU kernel reads the same definition through [`Soft::prepare_gpu`].
 
+pub mod driven;
+
 use crate::gpu::{
     GpuError, Kernel, Prepared, float_word, slot_word,
     soft::{KEPT_WORDS, MOST_BONES, SOFT_NONE, STEP_PARTS},
@@ -95,6 +97,8 @@ pub struct Soft {
     bones: Vec<Made>,
     gap: u64,
     jump: f64,
+    // Highest input or additive slot. None for an empty set.
+    last_slot: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -118,12 +122,71 @@ pub struct Workspace {
     moved: Vec<Moved>,
 }
 
+impl Workspace {
+    fn new(count: usize) -> Self {
+        Self { moved: vec![Moved::IDENTITY; count] }
+    }
+
+    fn prepare(&mut self, count: usize) -> &mut [Moved] {
+        if self.moved.len() < count {
+            self.moved.resize(count, Moved::IDENTITY);
+        }
+        &mut self.moved[..count]
+    }
+
+    fn temporary<R>(count: usize, write: impl FnOnce(&mut [Moved]) -> R) -> R {
+        if count == 0 {
+            write(&mut [])
+        } else if count <= INLINE_BONES {
+            write(&mut [Moved::IDENTITY; INLINE_BONES])
+        } else {
+            write(&mut Self::new(count).moved)
+        }
+    }
+}
+
 /// Motion history for one instance of a spring set.
 #[derive(Clone, Debug)]
 pub struct State {
     id: Identity,
     time: Option<Timestamp>,
     bones: Vec<Moving>,
+}
+
+// A stale timestamp has no transition. A duplicate can still fill missing
+// inputs without advancing either the integrator or the driver filters.
+#[derive(Clone, Copy)]
+struct Transition {
+    step: Step,
+    seconds: f64,
+}
+
+impl Transition {
+    fn new(last: Option<Timestamp>, now: Timestamp, gap: u64) -> Option<Self> {
+        let Some(last) = last else { return Some(Self { step: Step::New, seconds: 0. }) };
+        if now == last {
+            return Some(Self { step: Step::Unchanged, seconds: 0. });
+        }
+        let elapsed = now.since(last)?;
+        let step = if elapsed > gap { Step::Gap } else { Step::Advanced };
+        Some(Self { step, seconds: elapsed as f64 * MICRO })
+    }
+
+    fn same(self) -> bool {
+        matches!(self.step, Step::Unchanged | Step::Filled)
+    }
+
+    fn fill(&mut self, updated: bool) {
+        if updated && self.same() {
+            self.step = Step::Filled;
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Integration {
+    TrackTips,
+    Simulate,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -159,10 +222,27 @@ impl Moved {
     fn apply(&self, p: Vec3) -> Vec3 {
         add(self.to, mat_vec(&self.m, sub(p, self.from)))
     }
+
+    #[inline]
+    fn posed(&self, skin: &Affine) -> Affine {
+        Affine { m: mat_mul(&self.m, &skin.m), t: self.apply(skin.t) }
+    }
 }
 
-const MICRO: f64 = 1e-6;
-const LEFT: f64 = 0.05;
+#[inline]
+fn delta(posed: &Affine, skin: &Affine) -> Affine {
+    Affine { m: std::array::from_fn(|r| sub(posed.m[r], skin.m[r])), t: sub(posed.t, skin.t) }
+}
+
+// Keep common small groups on the stack. Larger CPU sets use a workspace.
+const INLINE_BONES: usize = 32;
+const MICRO: f64 = 1e-6; // Timestamp ticks are microseconds.
+const LEFT: f64 = 0.05; // Settle time leaves 5% of the initial amplitude.
+const MIN_LEVER: f64 = 1e-6; // Match the packed spring validator in scene units.
+const STRETCH_RESISTANCE: f64 = 0.5; // Remove half the axial impulse when stretch is enabled.
+const LIMIT_START: f64 = 0.5; // Begin easing above half the energy budget.
+const SWING_RADII: f64 = 1.5; // tanh(1.5) gives about 90.5% of the visible swing.
+const MIN_TURN_RATIO: f64 = 1e-9; // Avoid normalizing a near-zero transverse offset.
 /// Zero transform delta for an inactive additive output.
 const NOTHING: Affine = Affine { m: [[0.0; 3]; 3], t: [0.0; 3] };
 
@@ -190,7 +270,7 @@ impl Soft {
                 return Err(ConfigError::Conflict { slot: output });
             }
             let long = norm(sub(b.tip, b.joint));
-            if !long.is_finite() || long <= 1e-6 {
+            if !long.is_finite() || long <= MIN_LEVER {
                 return Err(ConfigError::NoTip { bone });
             }
             let sound = |s: &Spring| {
@@ -233,6 +313,7 @@ impl Soft {
             bones: bones.iter().enumerate().map(make).collect::<Result<_, _>>()?,
             gap: Timestamp::from_seconds(gap).ok_or(ConfigError::InvalidLimits)?.as_micros(),
             jump,
+            last_slot: bones.iter().flat_map(|b| [Some(b.slot), b.adds]).flatten().max(),
         })
     }
 
@@ -243,7 +324,30 @@ impl Soft {
 
     /// Advance once per instant. A repeated sample can initialize missing rows without integrating again.
     pub fn step<T: Slot>(&self, state: &mut State, pose: Pose<'_, T>, now: Timestamp) -> Result<Step, FrameError> {
-        self.id.check(&state.id)?;
+        self.check_state(state)?;
+        Ok(self.step_checked(state, pose, now, Integration::Simulate)?.map_or(Step::Unchanged, |t| t.step))
+    }
+
+    fn check_state(&self, state: &State) -> Result<(), FrameError> {
+        self.id.check(&state.id)
+    }
+
+    fn has_parents(&self) -> bool {
+        self.bones.iter().any(|b| b.after.is_some())
+    }
+
+    fn has_springs(&self) -> bool {
+        self.bones.iter().any(|b| b.beat > 0.)
+    }
+
+    // Both entry points check the state identity before validating their pose inputs.
+    fn step_checked<T: Slot>(
+        &self,
+        state: &mut State,
+        pose: Pose<'_, T>,
+        now: Timestamp,
+        integration: Integration,
+    ) -> Result<Option<Transition>, FrameError> {
         if pose.colliders.is_some() {
             return Err(FrameError::UnsupportedPose);
         }
@@ -258,14 +362,9 @@ impl Soft {
         if !travel.into_iter().all(f64::is_finite) {
             return Err(FrameError::InvalidTravel);
         }
-        let row = |index: usize, slot: usize| {
-            pose.has(slot).then(|| match pose.rows {
-                Some(rows) => rows[index].affine(),
-                None => pose.palette[slot].affine(),
-            })
-        };
-        if state.time == Some(now) {
-            let mut result = Step::Unchanged;
+        let row = |index, slot| pose.bone_row(index, slot);
+        let Some(mut transition) = Transition::new(state.time, now, self.gap) else { return Ok(None) };
+        if transition.same() {
             for (index, (bone, history)) in self.bones.iter().zip(&mut state.bones).enumerate() {
                 if history.missing
                     && let Some(skin) = row(index, bone.slot)
@@ -273,30 +372,36 @@ impl Soft {
                     history.tip = skin.apply(bone.tip);
                     history.stood = Stood::Place;
                     history.missing = false;
-                    result = Step::Filled;
+                    transition.fill(true);
                 }
             }
-            return Ok(result);
+            return Ok(Some(transition));
         }
-        let elapsed = match state.time {
-            None => 0,
-            Some(old) => match now.since(old) {
-                Some(us) => us,
-                None => return Ok(Step::Unchanged),
-            },
-        };
         let tips = || self.bones.iter().enumerate().map(|(k, b)| row(k, b.slot).map(|skin| skin.apply(b.tip)));
         let jumped = |tip: Option<Vec3>, h: &Moving| {
             h.stood != Stood::Nothing && tip.is_some_and(|tip| norm(add(sub(tip, h.tip), travel)) > self.jump)
         };
-        let done = match state.time.is_some() {
-            false => Step::New,
-            true if elapsed > self.gap => Step::Gap,
-            true if tips().zip(&state.bones).any(|(tip, h)| jumped(tip, h)) => Step::Jump,
-            true => Step::Advanced,
-        };
         state.time = Some(now);
-        let seconds = elapsed as f64 * MICRO;
+        if matches!(integration, Integration::TrackTips) {
+            // With no spring integration a jump only resets the sampled response.
+            for (tip, h) in tips().zip(&mut state.bones) {
+                if transition.step == Step::Advanced && jumped(tip, h) {
+                    transition.step = Step::Jump;
+                }
+                h.was_missing = transition.step != Step::Advanced || h.missing;
+                h.missing = tip.is_none();
+                h.stood = if tip.is_some() { Stood::Place } else { Stood::Nothing };
+                h.tip = tip.unwrap_or_default();
+            }
+            return Ok(Some(transition));
+        }
+        if transition.step == Step::Advanced && tips().zip(&state.bones).any(|(tip, h)| jumped(tip, h)) {
+            transition.step = Step::Jump;
+        }
+        let Transition { step: done, seconds } = transition;
+        let part = seconds / f64::from(STEP_PARTS);
+        // Neighboring springs often share the same settling time.
+        let mut damping = None;
         for (k, (b, h)) in self.bones.iter().zip(&mut state.bones).enumerate() {
             let Some(skin) = row(k, b.slot) else {
                 *h = Moving {
@@ -320,35 +425,40 @@ impl Soft {
             let goes = scale(add(sub(tip, h.tip), travel), 1.0 / seconds);
             h.was_missing = false;
             h.before = h.way;
-            let bone = sub(tip, skin.apply(b.joint));
-            let long = norm(bone);
-            if h.stood == Stood::Motion && b.beat > 0.0 {
-                let change = sub(goes, h.goes);
-                h.speed = if b.response == SpringResponse::Directional && long > 0.0 {
-                    driven(b, scale(bone, 1.0 / long), long, h, change)
-                } else {
-                    sub(h.speed, change)
+            if b.beat > 0. {
+                let bone = sub(tip, skin.apply(b.joint));
+                let long = norm(bone);
+                if h.stood == Stood::Motion {
+                    let change = sub(goes, h.goes);
+                    h.speed = if b.response == SpringResponse::Directional && long > 0.0 {
+                        driven_speed(b, scale(bone, 1.0 / long), long, h, change)
+                    } else {
+                        sub(h.speed, change)
+                    };
+                }
+                let kept = match damping {
+                    Some((decay, value)) if decay == b.decay => value,
+                    _ => {
+                        let value = (-2.0 * b.decay * part).exp();
+                        damping = Some((b.decay, value));
+                        value
+                    }
                 };
+                (h.way, h.speed) = swung(b, long, h.way, h.speed, part, kept);
             }
-            (h.way, h.speed) = swung(b, long, h.way, h.speed, seconds);
             (h.tip, h.goes, h.stood) = (tip, goes, Stood::Motion);
         }
-        Ok(done)
+        Ok(Some(transition))
     }
 
     /// Apply the requested history to the matching animated pose. Additive destinations receive deltas.
     pub fn evaluate<T: Slot>(&self, state: &State, palette: &mut [T], frame: Frame) -> Result<(), FrameError> {
-        const INLINE: usize = 32;
-        if self.bone_count() <= INLINE {
-            self.write(state, palette, frame, &mut [Moved::IDENTITY; INLINE])
-        } else {
-            self.evaluate_with_workspace(state, palette, frame, &mut self.create_workspace())
-        }
+        Workspace::temporary(self.bone_count(), |moved| self.write(state, palette, frame, moved))
     }
 
     /// Allocate once per worker when evaluating a large definition repeatedly.
     pub fn create_workspace(&self) -> Workspace {
-        Workspace { moved: vec![Moved::IDENTITY; self.bone_count()] }
+        Workspace::new(self.bone_count())
     }
 
     /// Reuse storage across definitions. Only a larger definition can require growth.
@@ -359,10 +469,7 @@ impl Soft {
         frame: Frame,
         workspace: &mut Workspace,
     ) -> Result<(), FrameError> {
-        if workspace.moved.len() < self.bone_count() {
-            workspace.moved.resize(self.bone_count(), Moved::IDENTITY);
-        }
-        self.write(state, palette, frame, &mut workspace.moved)
+        self.write(state, palette, frame, workspace.prepare(self.bone_count()))
     }
 
     fn write<T: Slot>(
@@ -372,10 +479,55 @@ impl Soft {
         frame: Frame,
         moved: &mut [Moved],
     ) -> Result<(), FrameError> {
+        self.check_output(state, palette.len())?;
+        self.write_local(state, palette, frame, moved, Moved::posed, |_, b, skin, way| shown(b, skin, way));
+        Ok(())
+    }
+
+    fn check_output(&self, state: &State, len: usize) -> Result<(), FrameError> {
         self.id.check(&state.id)?;
-        if let Some(slot) = self.input_slots().chain(self.additive_slots()).find(|&slot| slot >= palette.len()) {
+        if self.last_slot.is_none_or(|last| last < len) {
+            return Ok(());
+        }
+        if let Some(slot) = self.input_slots().chain(self.additive_slots()).find(|&slot| slot >= len) {
             return Err(FrameError::MissingSlot(slot));
         }
+        Ok(())
+    }
+
+    // Independent corrections have no parent workspace. Preserve the same
+    // missing-row, additive and state rules as the hierarchy writer.
+    #[inline]
+    fn write_independent<T: Slot>(
+        &self,
+        state: &State,
+        palette: &mut [T],
+        frame: Frame,
+        mut local: impl FnMut(usize, &Made, &Affine, Vec3) -> Option<Affine>,
+    ) {
+        let earlier = frame == Frame::Previous;
+        for (k, (b, h)) in self.bones.iter().zip(&state.bones).enumerate() {
+            let missing = if earlier { h.was_missing } else { h.missing };
+            if !missing
+                && b.influence != 0.
+                && let Some(row) = local(k, b, &palette[b.slot].affine(), if earlier { h.before } else { h.way })
+            {
+                palette[b.adds.unwrap_or(b.slot)] = T::of(row);
+            } else if let Some(to) = b.adds {
+                palette[to] = T::of(NOTHING);
+            }
+        }
+    }
+
+    fn write_local<T: Slot>(
+        &self,
+        state: &State,
+        palette: &mut [T],
+        frame: Frame,
+        moved: &mut [Moved],
+        compose: impl Fn(&Moved, &Affine) -> Affine,
+        mut local: impl FnMut(usize, &Made, &Affine, Vec3) -> Moved,
+    ) {
         let earlier = frame == Frame::Previous;
         for (k, (b, h)) in self.bones.iter().zip(&state.bones).enumerate() {
             let missing = if earlier { h.was_missing } else { h.missing };
@@ -392,38 +544,39 @@ impl Soft {
                 continue;
             }
             let skin = palette[b.slot].affine();
-            let own = shown(b, &skin, if earlier { h.before } else { h.way });
+            let own = local(k, b, &skin, if earlier { h.before } else { h.way });
             moved[k] = match b.after {
                 Some(a) => Moved { m: mat_mul(&moved[a].m, &own.m), from: own.from, to: moved[a].apply(own.to) },
                 None => own,
             };
-            let swung = Affine { m: mat_mul(&moved[k].m, &skin.m), t: moved[k].apply(skin.t) };
+            let swung = compose(&moved[k], &skin);
             match b.adds {
                 None => palette[b.slot] = T::of(swung),
-                Some(to) => {
-                    palette[to] = T::of(Affine {
-                        m: std::array::from_fn(|r| sub(swung.m[r], skin.m[r])),
-                        t: sub(swung.t, skin.t),
-                    })
-                }
+                Some(to) => palette[to] = T::of(delta(&swung, &skin)),
             }
         }
-        Ok(())
     }
 
     /// Set display influence in definition order. Each weight must be finite and in [0, 1].
     /// Returns a new definition requiring fresh state, or None for invalid input.
     pub fn with_influence(mut self, weights: &[f32]) -> Option<Self> {
-        if weights.len() != self.bones.len() || !weights.iter().all(|w| (0.0..=1.0).contains(w)) {
+        self.set_weights(weights, |_| true)?;
+        Some(self)
+    }
+
+    // A bone that only inherits has nothing to show under a parent without influence.
+    // Zero its weight too, so evaluation leaves the row as the host supplied it.
+    fn set_weights(&mut self, weights: &[f32], inherits_only: impl Fn(usize) -> bool) -> Option<()> {
+        if !crate::valid_influence(weights, self.bones.len()) {
             return None;
         }
         for (i, &weight) in weights.iter().enumerate() {
             let b = &self.bones[i];
-            let passive = b.beat == 0.0 && b.after.is_some_and(|p| self.bones[p].influence == 0.0);
+            let passive = b.beat == 0.0 && inherits_only(i) && b.after.is_some_and(|p| self.bones[p].influence == 0.0);
             self.bones[i].influence = if passive { 0.0 } else { weight };
         }
         self.id = Identity::default();
-        Some(self)
+        Some(())
     }
 
     /// Prepare one workgroup and its per-instance state requirements.
@@ -483,21 +636,21 @@ fn strain(b: &Made, long: f64, way: Vec3) -> f64 {
 }
 
 // Keep transverse inertia. Take half the impulse along a stretching bone, none on a rigid length.
-// In the energy measure of swung, allow a free excursion of 1.5 radii (tanh(1.5) shows 90.5%).
 // Limit the incoming speed only, so the position stays continuous and a reversal can still unload it.
-fn driven(b: &Made, along: Vec3, long: f64, h: &Moving, change: Vec3) -> Vec3 {
-    let resist = if b.stretch > 0.0 { 0.5 } else { 1.0 };
+#[inline]
+fn driven_speed(b: &Made, along: Vec3, long: f64, h: &Moving, change: Vec3) -> Vec3 {
+    let resist = if b.stretch > 0.0 { STRETCH_RESISTANCE } else { 1.0 };
     let speed = add(sub(h.speed, change), scale(along, resist * dot(change, along)));
     let shift = scale(h.way, b.decay);
     let u = add(speed, shift);
     let radius = b.limit * long;
     let potential = dot(h.way, h.way) * (1.0 + 0.5 * strain(b, long, h.way));
-    let peak = (1.5 * radius).powi(2) * (1.0 + 0.5 * 1.5 * 1.5);
+    let peak = (SWING_RADII * radius).powi(2) * (1.0 + 0.5 * SWING_RADII * SWING_RADII);
     let budget = b.beat * b.beat * (peak - potential).max(0.0);
     let kinetic = dot(u, u);
     // Ease only new energy above half the budget. Reapplying the curve to free motion would tax every frame.
     let before = add(h.speed, shift);
-    let start = (0.5 * budget).max(dot(before, before));
+    let start = (LIMIT_START * budget).max(dot(before, before));
     if kinetic > start {
         let room = (budget - start).max(0.0);
         let extra = kinetic - start;
@@ -510,12 +663,8 @@ fn driven(b: &Made, along: Vec3, long: f64, h: &Moving, change: Vec3) -> Vec3 {
 
 // A stiffness taken at one place of a step can feed a short swing without end at a low frame rate, so no part of a
 // step ends with more than a damped spring keeps.
-fn swung(b: &Made, long: f64, mut way: Vec3, mut speed: Vec3, seconds: f64) -> (Vec3, Vec3) {
-    if b.beat == 0.0 {
-        return ([0.0; 3], [0.0; 3]);
-    }
-    let part = seconds / f64::from(STEP_PARTS);
-    let kept = (-2.0 * b.decay * part).exp();
+#[inline]
+fn swung(b: &Made, long: f64, mut way: Vec3, mut speed: Vec3, part: f64, kept: f64) -> (Vec3, Vec3) {
     let holds = |way: Vec3, speed: Vec3| {
         let u = add(speed, scale(way, b.decay));
         dot(u, u) + b.beat * b.beat * dot(way, way) * (1.0 + 0.5 * strain(b, long, way))
@@ -533,6 +682,7 @@ fn swung(b: &Made, long: f64, mut way: Vec3, mut speed: Vec3, seconds: f64) -> (
     (way, speed)
 }
 
+#[inline]
 fn turned(b: &Made, strain: f64, way: Vec3, speed: Vec3, seconds: f64) -> (Vec3, Vec3) {
     let stiff = (1.0 + strain).sqrt();
     let (decay, beat) = (b.decay * stiff, b.beat * stiff);
@@ -543,25 +693,47 @@ fn turned(b: &Made, strain: f64, way: Vec3, speed: Vec3, seconds: f64) -> (Vec3,
 }
 
 fn shown(b: &Made, skin: &Affine, way: Vec3) -> Moved {
+    shown_weighted::<false>(b, skin, way, b.influence)
+}
+
+#[inline]
+fn shown_weighted<const DIRECT: bool>(b: &Made, skin: &Affine, way: Vec3, influence: f32) -> Moved {
     let from = skin.apply(b.joint);
     let bone = sub(skin.apply(b.tip), from);
     let long = norm(bone);
-    if b.influence == 0.0 || b.beat == 0.0 || long.is_nan() || long <= 0.0 {
+    if influence == 0.0 || b.beat == 0.0 || long.is_nan() || long <= 0.0 {
         return Moved { m: IDENTITY3, from, to: from };
     }
     let along = scale(bone, 1.0 / long);
     let far = dot(way, along);
     let aside = sub(way, scale(along, far));
     let off = norm(aside);
-    let turn = if off > 1e-9 * long { f64::from(b.influence) * b.limit * (off / long / b.limit).tanh() } else { 0.0 };
-    let toward = if turn > 0.0 { add(scale(along, turn.cos()), scale(aside, turn.sin() / off)) } else { along };
+    let turn =
+        if off > MIN_TURN_RATIO * long { f64::from(influence) * b.limit * (off / long / b.limit).tanh() } else { 0.0 };
+    // The driven path already has a bounded turn and the plane of rotation.
+    // Avoid constructing a second unit vector and solving for its angle again.
+    let rotation = if DIRECT {
+        if turn > 0. {
+            let (s, c) = (0.5 * turn).sin_cos();
+            let [x, y, z] = scale(legato_math::cross(along, aside), s / off);
+            to_matrix([c, x, y, z])
+        } else {
+            IDENTITY3
+        }
+    } else {
+        let toward = if turn > 0.0 { add(scale(along, turn.cos()), scale(aside, turn.sin() / off)) } else { along };
+        to_matrix(between(along, toward))
+    };
+    if DIRECT && b.stretch == 0. {
+        return Moved { m: rotation, from, to: from };
+    }
     let size =
-        if b.stretch > 0.0 { 1.0 + f64::from(b.influence) * b.stretch * (far / long / b.stretch).tanh() } else { 1.0 };
+        if b.stretch > 0.0 { 1.0 + f64::from(influence) * b.stretch * (far / long / b.stretch).tanh() } else { 1.0 };
     let thin = 1.0 / size.sqrt();
     let grown = std::array::from_fn(|r| {
         std::array::from_fn(|c| (size - thin) * along[r] * along[c] + if r == c { thin } else { 0.0 })
     });
-    Moved { m: mat_mul(&to_matrix(between(along, toward)), &grown), from, to: from }
+    Moved { m: mat_mul(&rotation, &grown), from, to: from }
 }
 
 #[cfg(test)]

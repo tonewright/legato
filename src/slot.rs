@@ -27,7 +27,7 @@ impl<'a, T: Slot> Pose<'a, T> {
         self
     }
 
-    /// Spring availability, least significant bit first. Missing words mean absent slots.
+    /// Available palette slots for spring bones and drivers, least significant bit first. Missing words mean absent slots.
     pub fn with_mask(mut self, bits: &'a [u64]) -> Self {
         self.mask = Some(bits);
         self
@@ -44,6 +44,13 @@ impl<'a, T: Slot> Pose<'a, T> {
     pub fn with_travel(mut self, travel: [f64; 3]) -> Self {
         self.travel = travel;
         self
+    }
+
+    pub(crate) fn bone_row(&self, index: usize, slot: usize) -> Option<Affine> {
+        self.has(slot).then(|| match self.rows {
+            Some(rows) => rows[index].affine(),
+            None => self.palette[slot].affine(),
+        })
     }
 
     pub(crate) fn has(&self, slot: usize) -> bool {

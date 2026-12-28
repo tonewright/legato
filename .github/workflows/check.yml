@@ -24,6 +24,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python tools/test_audit.py
+      - run: python tools/lab/test_driven_report.py
       - run: python tools/check.py
       - run: rustup show active-toolchain
       - run: cargo fmt --all --check
@@ -41,6 +42,9 @@ jobs:
       - name: Check steady-state allocations
         if: runner.os == 'Linux'
         run: cargo run --release --locked --offline --manifest-path tools/lab/Cargo.toml --bin measure
+      - name: Check driven frame allocations
+        if: runner.os == 'Linux'
+        run: cargo run --release --locked --offline --manifest-path tools/lab/Cargo.toml --bin driven_bench -- --check-allocations
       - name: Compile FXC and DXC shaders and replay on WARP
         if: runner.os == 'Windows'
         shell: pwsh

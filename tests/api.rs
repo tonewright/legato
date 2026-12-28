@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 stringwright
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Public contract for consumers of the 0.2 API.
+//! Public contract for consumers of the 0.4 API.
 use legato::math::Affine;
 use legato::presets::Preset;
 use legato::soft::SpringResponse;

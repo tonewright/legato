@@ -25,6 +25,7 @@ Run on the CPU without third-party dependencies or compile the HLSL kernels for 
 | Motion | Solver | Limit per GPU group |
 | :--- | :--- | :--- |
 | [Jiggle and accessory swing](examples/stop.rs) | `soft::Soft` | **32 entries**, including passive descendants |
+| [Joints that slide, stretch or wake with another bone](docs/DRIVEN.md) | `soft::driven::Driven` | **32 bones**, including passive descendants |
 | [Hair, tails and cloth](examples/chain.rs) | `cloth::Cloth` | **128 bones**, 64 capsules and 64 ring rows |
 
 **One mesh can use multiple independent groups.** Split the rig in your application.
@@ -39,11 +40,11 @@ Use the CPU for larger connected sets or [articulated draping](docs/SIMULATION.m
 
 ## Install
 
-Add **Legato 0.3.0** to `Cargo.toml`. If you use 0.2, see the [upgrade notes](CHANGELOG.md#upgrading-from-02).
+Add **Legato 0.4.0** to `Cargo.toml`. If you use 0.3, see the [upgrade notes](CHANGELOG.md#upgrading-from-03).
 
 ```toml
 [dependencies]
-legato = { git = "https://github.com/tonewright/legato", tag = "v0.3.0" }
+legato = { git = "https://github.com/tonewright/legato", tag = "v0.4.0" }
 ```
 
 Build the solver once and set [per-bone influence](API.md#optional-influence) if needed.
@@ -113,6 +114,7 @@ On landing, Directional reduced the peak from 13.75 mm to 10.70 mm.
 
 **GPU** · Ranges show [run medians](docs/PERFORMANCE.md#gpu-timings) on an RTX 4090
 for a step and a previous-frame read. They exclude scheduling, transfers and rendering.
+In a separate D3D11 run, 384 [driven bones](docs/PERFORMANCE.md#driven-groups) took 4.99–6.59 µs, against 5.43–5.86 µs for plain springs.
 
 ## Project
 

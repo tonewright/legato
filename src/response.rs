@@ -57,13 +57,13 @@ fn directional_springs_resist_axial_impulses_and_leave_free_motion_alone() {
         let soft = one(Spring { response: SpringResponse::Directional, stretch, ..SPRING });
         let b = &soft.bones[0];
         let h = Moving::default();
-        assert_eq!(driven(b, along, LONG, &h, [0.1, 0.2, 0.0]), [-0.1, -0.2 * share, 0.0]);
-        let struck = |v| driven(b, along, LONG, &h, [v, 0.0, 0.0]);
+        assert_eq!(driven_speed(b, along, LONG, &h, [0.1, 0.2, 0.0]), [-0.1, -0.2 * share, 0.0]);
+        let struck = |v| driven_speed(b, along, LONG, &h, [v, 0.0, 0.0]);
         let hard = struck(3.0);
         assert!(norm(hard) > norm(struck(2.0)) && norm(hard) < 3.0);
         let hit = Moving { speed: hard, ..h };
-        assert_eq!(driven(b, along, LONG, &hit, [0.0; 3]), hard);
-        assert_eq!(driven(b, along, LONG, &hit, hard), [0.0; 3]);
+        assert_eq!(driven_speed(b, along, LONG, &hit, [0.0; 3]), hard);
+        assert_eq!(driven_speed(b, along, LONG, &hit, hard), [0.0; 3]);
     }
 }
 
