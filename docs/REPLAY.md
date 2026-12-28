@@ -45,11 +45,11 @@ The [stop example](../examples/stop.rs) uses a different speed and stretch. The 
 
 ## Standalone verification
 
-The [hosted checks](https://github.com/tonewright/legato/actions/runs/51801135231) at `dace535` passed on Rust 1.95.0.
+The [0.3.0 checks](https://github.com/tonewright/legato/actions/runs/52077673093) at `3a0cb56` passed on Rust 1.95.0.
 
 | Target | Result |
 | --- | --- |
-| Windows x64, Ubuntu x64, macOS ARM64 | 94 tests and one doctest per platform in both debug and release |
+| Windows x64, Ubuntu x64, macOS ARM64 | Workspace tests and doctests passed in debug and release |
 | WebAssembly | 24 replays passed |
 | Windows CPU | All 600 archived rows matched within 0.0001 mm. Maximum error was 0.000000109 mm. |
 
@@ -76,6 +76,8 @@ pwsh -File tools/lab/gpu/check.ps1 -Hardware
 ```
 
 The [runner](../tools/lab/gpu/check.ps1) compiles both kernels with FXC (cs_5_0) and DXC (cs_6_0). D3D11 executes the FXC binaries. With identical f32 inputs, each transform component must differ from the [CPU result](../tools/lab/src/bin/fixtures.rs) by less than 0.0005.
+
+The 0.3.0 run used Windows SDK 10.0.26100.0. Timestamps start 100 ms before the 32-bit microsecond clock wraps. Springs advance by 16,667 µs. Cloth uses rounded frame times and a 150 ms gap at 1.8 s.
 
 | Device | Kernel | Dispatches | Largest absolute difference | Outside tolerance |
 | --- | --- | ---: | ---: | ---: |

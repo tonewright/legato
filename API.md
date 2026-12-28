@@ -1,6 +1,6 @@
 # Legato 0.3.0 API
 
-**Development contract · Unreleased** · [Add the dependency](docs/DEPENDENCIES.md) · [Prepare a rig](docs/BOUNDARIES.md) · [GPU setup](docs/GPU.md)
+[Add the dependency](docs/DEPENDENCIES.md) · [Prepare a rig](docs/BOUNDARIES.md) · [GPU setup](docs/GPU.md) · [Upgrading from 0.2](CHANGELOG.md#upgrading-from-02)
 
 ## Optional influence
 

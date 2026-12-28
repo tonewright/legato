@@ -24,7 +24,7 @@ cargo run --manifest-path tools/lab/Cargo.toml --release --locked --offline --bi
 python tools/lab/chart.py measurements.csv > measurements.svg
 ```
 
-Use the same hardware and build settings for comparisons. This run used [Legato 0.3.0 in development](https://github.com/tonewright/legato/commit/7558bc0610720e07d7b41db989e51066527a2db3), Windows x64, an Intel Core i9-13900KF and Rust 1.95.0 MSVC with Cargo release defaults.
+Use the same hardware and build settings for comparisons. This run used [Legato commit `7558bc0`](https://github.com/tonewright/legato/commit/7558bc0610720e07d7b41db989e51066527a2db3), Windows x64, an Intel Core i9-13900KF and Rust 1.95.0 MSVC with Cargo release defaults.
 
 ## What the numbers include
 

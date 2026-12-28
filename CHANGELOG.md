@@ -1,11 +1,16 @@
 # Changelog
 
-## 0.3.0 — Unreleased
+## 0.3.0 — 2026-12-28
 
-- Set spring and cloth influence in definition order. Existing definitions retain full response.
-- Spring jump detection now includes root travel once, matching velocity.
-- Rebuild packed GPU definitions. Spring and cloth records now use 14 and 20 words.
-- Replay multiple independent chains and springs with synthetic fixtures in the lab.
+- Set [per-bone influence](API.md#optional-influence) on springs and cloth. The default remains full motion.
+- Spring jump detection counts root travel once. GPU hosts can observe jumps when a pose arrives in parts.
+- Cloth reuses segment lengths and skips distant capsules and unnecessary ring synchronization.
+- Replay [timestamped poses](tools/lab/README.md#replay-a-hierarchy) across independent spring and cloth groups.
+
+### Upgrading from 0.2
+
+- **GPU** — Recompile both kernels, repack definitions and clear history. Spring records grew from 13 to 14 words and cloth records from 19 to 20. See the [GPU layout](docs/GPU.md#display-influence-in-03).
+- **Rust** — Handle `DrapeError::Influence` in exhaustive matches. Articulated draping requires full influence.
 
 ## 0.2.0
 

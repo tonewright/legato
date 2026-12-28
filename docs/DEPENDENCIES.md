@@ -4,18 +4,18 @@ Use Rust 1.95 or later. Both crates are available from Git. Registry publication
 
 ## Cargo.toml
 
-For 0.3 development, use the [pinned Git revision](../README.md#install) or a local checkout.
+Pin the release tag. Cargo resolves both crates from the same commit.
+
+```toml
+[dependencies]
+legato = { git = "https://github.com/tonewright/legato", tag = "v0.3.0" }
+```
+
+For a local checkout beside your project, use a path instead.
 
 ```toml
 [dependencies]
 legato = { path = "../legato" }
-```
-
-For stable builds, pin the [verified 0.2.0 revision](https://github.com/tonewright/legato/commit/dace53570f68c5b9de4138b5bba659d444874881).
-
-```toml
-[dependencies]
-legato = { git = "https://github.com/tonewright/legato", rev = "dace53570f68c5b9de4138b5bba659d444874881" }
 ```
 
 Run `cargo check`, then try the [frame loop](../API.md#one-simulation-frame).
@@ -23,7 +23,12 @@ Run `cargo check`, then try the [frame loop](../API.md#one-simulation-frame).
 ## Which crate do I need?
 
 - `legato` includes both solvers and common transforms through `legato::math`.
-- Add [`legato-math`](../crates/legato-math/README.md) for geometry, rotations or four-lane arithmetic. Use the same Git URL and revision so both crates share the same Rust types.
+- For direct access to [`legato-math`](../crates/legato-math/README.md), use the same Git URL and tag so both crates share the same Rust types.
+
+```toml
+[dependencies]
+legato-math = { git = "https://github.com/tonewright/legato", tag = "v0.3.0" }
+```
 
 Both crates use the standard library. The only Cargo dependency is the local math crate.
 
