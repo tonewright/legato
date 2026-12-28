@@ -12,6 +12,15 @@ class Audit(unittest.TestCase):
         for form in (pair, pair.replace("(", "(\n    ").replace("))", "),\n)")):
             self.assertEqual(header_pairs(form), [("spring.hlsli", "spring.hlsli")])
 
+    def test_error_traits_survive_wrapping_and_detect_removal(self):
+        one = "impl_error!(FrameError, soft::driven::ConfigError);"
+        wrapped = "impl_error!(\n    FrameError,\n    soft::driven::ConfigError\n);"
+        self.assertEqual(list(declarations(wrapped)), [one])
+        self.assertEqual(list(declarations(one)), [one])
+        self.assertNotEqual(list(declarations(wrapped.replace("    FrameError,\n", ""))), [one])
+        with self.assertRaises(ValueError):
+            list(declarations("impl_error!(\n    FrameError,"))
+
     def test_wrapped_declarations(self):
         def surface(source):
             return comparable("\n".join(declarations(source)))

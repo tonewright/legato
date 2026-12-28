@@ -4,12 +4,19 @@
 //! HLSL source files with flat, relative includes. Bind storage in the consuming shader.
 //! Each entry uses a separate compilation unit. See the GPU contract in the repository.
 
+pub mod driven;
 mod validation;
 
-/// The include name and contents of every file needed by the two solver kernels.
+/// Shader source and include names. Compile each entry point separately.
 pub const HEADERS: &[(&str, &str)] = &[
     ("drive_math.hlsli", include_str!("../shaders/drive_math.hlsli")),
     ("soft_table.hlsli", include_str!("../shaders/soft_table.hlsli")),
+    ("soft_common.hlsli", include_str!("../shaders/soft_common.hlsli")),
+    ("driven_history.hlsli", include_str!("../shaders/driven_history.hlsli")),
+    ("driven_compose.hlsli", include_str!("../shaders/driven_compose.hlsli")),
+    ("driven_table.hlsli", include_str!("../shaders/driven_table.hlsli")),
+    ("driven_step.hlsli", include_str!("../shaders/driven_step.hlsli")),
+    ("driven_signal.hlsli", include_str!("../shaders/driven_signal.hlsli")),
     ("soft_step.hlsli", include_str!("../shaders/soft_step.hlsli")),
     ("cloth_table.hlsli", include_str!("../shaders/cloth_table.hlsli")),
     ("cloth_step.hlsli", include_str!("../shaders/cloth_step.hlsli")),

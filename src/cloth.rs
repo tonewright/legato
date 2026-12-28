@@ -370,7 +370,7 @@ impl Cloth {
     /// Returns a new definition requiring fresh state, or None for invalid input.
     /// Articulated draping requires full influence.
     pub fn with_influence(mut self, weights: &[f32]) -> Option<Self> {
-        if weights.len() != self.bones.len() || !weights.iter().all(|w| (0.0..=1.0).contains(w)) {
+        if !crate::valid_influence(weights, self.bones.len()) {
             return None;
         }
         if self.laid.is_some() && weights.iter().any(|&w| w != 1.0) {

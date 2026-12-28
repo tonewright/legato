@@ -94,6 +94,7 @@ pub fn mat_vec(m: &Mat3, v: Vec3) -> Vec3 {
 }
 
 /// Compose linear transforms, applying b first and then a.
+#[inline]
 pub fn mat_mul(a: &Mat3, b: &Mat3) -> Mat3 {
     let mut out = [[0.0; 3]; 3];
     for (r, row) in out.iter_mut().enumerate() {
@@ -105,6 +106,7 @@ pub fn mat_mul(a: &Mat3, b: &Mat3) -> Mat3 {
 }
 
 /// Exchange rows and columns.
+#[inline]
 pub fn transpose(m: &Mat3) -> Mat3 {
     [[m[0][0], m[1][0], m[2][0]], [m[0][1], m[1][1], m[2][1]], [m[0][2], m[1][2], m[2][2]]]
 }

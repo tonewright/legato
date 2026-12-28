@@ -8,6 +8,7 @@ Use the repository root, the pinned Rust toolchain and Python 3.11+.
 
 ```sh
 python tools/test_audit.py
+python tools/lab/test_driven_report.py
 python tools/check.py
 cargo fmt --all --check
 cargo test --locked --offline --workspace --all-targets
@@ -27,6 +28,6 @@ cargo doc --locked --offline --workspace --no-deps
 | Public behavior | [API guide](API.md), [tests](tests/api.rs), examples and [changelog](CHANGELOG.md). Record interface or unit decisions in [DECISIONS.md](DECISIONS.md). |
 | [Lab tools](tools/lab/README.md) | Run formatting, Clippy and tests with `--manifest-path tools/lab/Cargo.toml`. Verify the browser build for demo changes. |
 
-Preserve the [0.2.0](docs/api-0.2.0.txt) and [0.3.0](docs/api-0.3.0.txt) API snapshots. Inspect declarations with `python tools/api_surface.py`.
+Preserve the [0.2.0](docs/api-0.2.0.txt), [0.3.0](docs/api-0.3.0.txt) and [0.4.0](docs/api-0.4.0.txt) API snapshots. A change to the 0.4 contract needs a new minor version. Inspect declarations with `python tools/api_surface.py`.
 
 Contributions retain their attribution and use [GPL-3.0-or-later](LICENSE).

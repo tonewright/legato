@@ -27,12 +27,14 @@ pub fn conjugate(q: Quat) -> Quat {
 }
 
 /// Scale to unit length, falling back to identity below a norm of 1e-12.
+#[inline]
 pub fn normalised(q: Quat) -> Quat {
     let n = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
     if n < 1e-12 { NO_TURN } else { q.map(|c| c / n) }
 }
 
 /// Convert a unit quaternion to a row-major rotation matrix.
+#[inline]
 pub fn to_matrix(q: Quat) -> Mat3 {
     let [w, x, y, z] = normalised(q);
     [

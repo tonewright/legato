@@ -2,6 +2,7 @@
 
 ## Integration
 
+- Use [pose-driven motion](docs/DRIVEN.md) in a consumer. No released host runs it yet.
 - Compare CPU and GPU poses in a consumer using the same inputs.
 - Measure peak offset, return time and residual motion after stops and landings at 30, 60 and 120 Hz.
 - Check [allocations](docs/PERFORMANCE.md) during articulated draping and irregular frame intervals.

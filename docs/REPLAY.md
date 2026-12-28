@@ -69,21 +69,27 @@ In the [chain example](../examples/chain.rs), the attachment moves 80 mm in 0.25
 
 ### Shader replay
 
-Use PowerShell 7, Visual Studio C++ x64 tools and a Windows SDK with FXC and DXC. Omit `-Hardware` to run only the WARP software renderer.
+Use Windows PowerShell, Visual Studio C++ x64 tools and a Windows SDK with FXC and DXC. Omit `-Hardware` to run only the WARP software renderer.
 
 ```powershell
-pwsh -File tools/lab/gpu/check.ps1 -Hardware
+powershell -ExecutionPolicy Bypass -File tools/lab/gpu/check.ps1 -Hardware
 ```
 
-The [runner](../tools/lab/gpu/check.ps1) compiles both kernels with FXC (cs_5_0) and DXC (cs_6_0). D3D11 executes the FXC binaries. With identical f32 inputs, each transform component must differ from the [CPU result](../tools/lab/src/bin/fixtures.rs) by less than 0.0005.
+The [runner](../tools/lab/gpu/check.ps1) compiles the spring and cloth shaders plus four driven variants with and without `LEGATO_DRIVEN_BENDS` with FXC (cs_5_0) and DXC (cs_6_0). It also compiles every [host hook](GPU.md#optional-observations). D3D11 executes the FXC binaries. With identical f32 inputs, each transform component must differ from the [CPU result](../tools/lab/src/bin/fixtures.rs) by less than 0.0005.
 
-The 0.3.0 run used Windows SDK 10.0.26100.0. Timestamps start 100 ms before the 32-bit microsecond clock wraps. Springs advance by 16,667 µs. Cloth uses rounded frame times and a 150 ms gap at 1.8 s.
+The local 0.4.0 run used D3D11. Timestamps start 100 ms before the 32-bit microsecond clock wraps. Springs advance by 16,667 µs. Cloth uses rounded frame times and a 150 ms gap at 1.8 s.
 
 | Device | Kernel | Dispatches | Largest absolute difference | Outside tolerance |
 | --- | --- | ---: | ---: | ---: |
 | Windows WARP | Springs | 488 | 2.01 × 10⁻⁶ | 0 |
+| Windows WARP | Driven | 28,080 | 8.74 × 10⁻⁷ | 0 |
 | Windows WARP | Cloth | 1,184 | 4.52 × 10⁻⁶ | 0 |
 | NVIDIA GeForce RTX 4090 | Springs | 488 | 1.78 × 10⁻⁶ | 0 |
+| NVIDIA GeForce RTX 4090 | Driven | 28,080 | 1.21 × 10⁻⁶ | 0 |
 | NVIDIA GeForce RTX 4090 | Cloth | 1,184 | 4.02 × 10⁻⁶ | 0 |
+
+Each device runs seven paths with directions alone and seven with mixed drivers. Four bend-only variants each run directly and through the general fallback. Each path uses 1,275 dispatches. They include split submissions where a driver or parent arrives while an accepted target and its descendant are masked. The next previous-frame read must include the correction. Three paths also run ten checks each for large origins, inherited additive offsets, duplicate submissions with fewer available rows, and reads that see a row the update missed. Read-only passes and duplicates without new rows preserved history.
+
+Driven groups run at 30, 60, 120 and 144 Hz and uneven intervals. They combine both spring responses, shared coefficients, translation, scale, activation and lag. The replay covers one-axis pose plus lag, two-axis pose, lag-only maps, independent channels sharing a scale map, a collapsed axis on a shared source, a collapsed bend segment, missing and late inputs, singular and mirrored transforms, additive output, jumps and gaps. It repeats reads before and after a step and shifts the origin after the step.
 
 These local runs covered both spring responses, root travel, missing and late rows, both frame histories, scaled chains, moving capsules, clock rollover and resets. Cloth ran at 30, 60 and 144 Hz, plus a 60 Hz case with independent chains, zero gravity and a collapsed segment. Test your own [GPU bindings](GPU.md) separately.

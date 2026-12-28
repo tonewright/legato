@@ -39,8 +39,7 @@ def check_packages():
     require(root["dependencies"]["legato-math"]["path"] == "crates/legato-math", "math must be local")
     version = root["workspace"]["package"]["version"]
     require(root["dependencies"]["legato-math"]["version"] == version, "math version mismatch")
-    for document in ("API.md", "docs/api-0.3.0.txt"):
-        require(document in root["package"]["include"] and (ROOT / document).is_file(), f"missing {document}")
+    require({"API.md", "docs/api-*.txt"} <= set(root["package"]["include"]), "the package must include its contract")
     lab = ROOT / "tools/lab"
     tools = manifest(lab / "Cargo.toml")
     require(tools["dependencies"] == {"legato": {"path": "../.."}}, "unexpected lab dependency")
@@ -65,7 +64,10 @@ def check_headers():
 
 
 def check_api():
-    contract = ROOT / "docs/api-0.3.0.txt"
+    # Patch releases keep the contract frozen at the start of their minor version.
+    major, minor, _ = manifest(ROOT / "Cargo.toml")["workspace"]["package"]["version"].split(".")
+    contract = ROOT / f"docs/api-{major}.{minor}.0.txt"
+    require(contract.is_file(), f"missing {contract.name}")
     expected = contract.read_text(encoding="utf-8")
     actual = snapshot(ROOT)
     if comparable(actual) != comparable(expected):

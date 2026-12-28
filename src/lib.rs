@@ -3,7 +3,8 @@
 
 //! Secondary motion for animated skeletons.
 //!
-//! Use [`soft::Soft`] for springs or [`cloth::Cloth`] for linked chains.
+//! Use [`soft::Soft`] for springs, [`soft::driven::Driven`] for pose-driven corrections
+//! or [`cloth::Cloth`] for linked chains.
 //! Build the definition once and create one state per instance.
 //!
 //! Each frame, call `step` with a [`Pose`] and a [`Timestamp`]. Then call `evaluate`
@@ -38,8 +39,16 @@ pub mod math {
 #[doc = include_str!("../API.md")]
 mod api_examples {}
 
+#[cfg(doctest)]
+#[doc = include_str!("../docs/DRIVEN.md")]
+mod driven_examples {}
+
 pub use slot::{Pose, Slot};
 pub use time::Timestamp;
+
+fn valid_influence(weights: &[f32], bones: usize) -> bool {
+    weights.len() == bones && weights.iter().all(|w| (0.0..=1.0).contains(w))
+}
 
 fn palette_size(slots: impl Iterator<Item = usize>) -> Option<usize> {
     slots.max().map_or(Some(0), |last| last.checked_add(1))
@@ -76,7 +85,7 @@ pub enum Step {
     New,
     /// Integrated the elapsed interval.
     Advanced,
-    /// A repeated spring sample supplied previously absent rows without advancing time.
+    /// A repeated sample supplied previously absent bones or drivers without advancing time.
     Filled,
     /// The time gap exceeded the configured limit and reset history.
     Gap,
@@ -95,7 +104,7 @@ pub enum FrameError {
     MissingSlot(usize),
     /// Compact input has fewer rows than the definition has bones.
     MissingRows,
-    /// Cloth received spring travel or availability, or springs received a collider mask.
+    /// Cloth received travel or a slot mask, or springs received a collider mask.
     UnsupportedPose,
     /// Extra spring displacement contains a nonfinite component.
     InvalidTravel,
@@ -121,4 +130,11 @@ macro_rules! impl_error {
     )+};
 }
 
-impl_error!(FrameError, soft::ConfigError, cloth::ConfigError, collision::DrapeError, gpu::GpuError);
+impl_error!(
+    soft::driven::ConfigError,
+    FrameError,
+    soft::ConfigError,
+    cloth::ConfigError,
+    collision::DrapeError,
+    gpu::GpuError
+);

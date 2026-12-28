@@ -2,6 +2,34 @@
 
 Compare spring and cloth settings in a browser. The demo runs Legato's Rust solvers through WebAssembly.
 
+## Driven allocation check
+
+Run `cargo run --release --locked --offline --manifest-path tools/lab/Cargo.toml --bin driven_bench -- --check-allocations` from the repository root. CI checks all driven workloads with prepared storage. This check needs no GPU.
+
+## Driven groups on Windows
+
+Run from the root with Windows PowerShell, Python 3.11+, Visual Studio x64 C++ tools and a Windows SDK with FXC and DXC.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools/lab/gpu/check.ps1 -Hardware
+powershell -ExecutionPolicy Bypass -File tools/lab/gpu/measure.ps1
+python -B tools/lab/driven_report.py target/driven-bench --require-gates
+```
+
+The [parity run](../../docs/REPLAY.md#shader-replay) checks WARP and hardware. The replay checks all four update variants with and without the bend-only define, including general fallback runs. The [timing run](../../docs/PERFORMANCE.md#driven-groups) needs hardware. With `--require-gates`, the reporter requires a full run. It exits with code 1 if any 384-bone, single-instance GPU pair exceeds 50 µs at the median or p90. Invalid or incomplete input exits with code 2. Omit the flag for reporting only.
+
+`gate` is blank outside the reference GPU pairs. `target` reports `MET` or `MISS` against the [relative targets](../../docs/DRIVEN.md#release-checks). Misses are advisory. Setup and kernel comparisons use `SETUP` and `COMPARE`.
+
+Rust generates the workload matrix, shader list and shared timing constants. `run.json` records the source fingerprint, CPU, GPU, compilers and file digests. The reporter rejects incomplete runs, changed inputs and replaced timing files. Rerun after changing solver or benchmark code.
+
+`measure.ps1 -GpuOnly` writes to `target/driven-bench-gpu`. Report that directory without `--require-gates`. Only a full run qualifies for release checks.
+
+Add `-CountWrites` to `check.ps1` to count 32-bit history words written per driven replay. The runner checks that read-only dispatches issue no writes. The timing shaders exclude this instrumentation.
+
+The timing matrix covers 13 configurations, five bone counts and one or 16 instances. `rotated` uses rotating targets and matching maps. `independent` varies scale gains and limits. `hierarchy` adds four-bone chains. Each uses distinct animated driver slots, lag times and a rotated scale basis. `bend` compares a shared springless bend with passive rows. `bend-rotated` also rotates the targets and scale basis around an offset pivot. `bend-distinct` adds a different bend to each spring.
+
+For 384 bones and one instance, `kernels.csv` pairs the general driven kernel with the Rust-selected variant on identical tables. The runner checks both output frames against CPU results outside the timestamps.
+
 ## Build and open
 
 From the repository root, use Python 3.11+ and the pinned Rust toolchain.
