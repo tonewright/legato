@@ -39,11 +39,11 @@ Use the CPU for larger connected sets or [articulated draping](docs/SIMULATION.m
 
 ## Install
 
-Add the **0.3.0 development build** to `Cargo.toml`, or pin [stable 0.2.0](docs/DEPENDENCIES.md).
+Add **Legato 0.3.0** to `Cargo.toml`. If you use 0.2, see the [upgrade notes](CHANGELOG.md#upgrading-from-02).
 
 ```toml
 [dependencies]
-legato = { git = "https://github.com/tonewright/legato", rev = "7558bc0610720e07d7b41db989e51066527a2db3" }
+legato = { git = "https://github.com/tonewright/legato", tag = "v0.3.0" }
 ```
 
 Build the solver once and set [per-bone influence](API.md#optional-influence) if needed.
