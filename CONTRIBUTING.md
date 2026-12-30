@@ -2,6 +2,10 @@
 
 Start with the smallest synthetic rig that reproduces the issue. Keep game assets and personal recordings out of the repository.
 
+Include the revision, platform, clock, units, frame rate and solver path. Compare the expected and
+measured response and try a state reset. For solver changes, report CPU and GPU results, allocations
+and any effect on saved state or table compatibility.
+
 ## Run the checks
 
 Use the repository root, the pinned Rust toolchain and Python 3.11+.
